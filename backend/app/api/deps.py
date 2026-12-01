@@ -4,8 +4,10 @@
     async def endpoint(user: CurrentUserDep): ...                    # logged in
     @router.get(..., dependencies=[require_org_permission(Feature.USERS, Action.VIEW)])
 
-Project-scoped checks (a project's ``public_id`` in the URL, 404/403, archived)
-are added with the projects module (M7).
+Routes under /projects/{public_id}/...:
+    async def endpoint(project: ProjectContextDep): ...      # can see it
+    async def endpoint(project: Annotated[ProjectContext,
+                       require_project_permission(Feature.TASKS, Action.CREATE)]): ...
 """
 
 from dataclasses import dataclass
@@ -139,10 +141,8 @@ async def get_project_context(
     org-wide role or a role in this project (A-5, rule 3). Another tenant's
     project, a made-up id and a project you can't access all look the same."""
     project = await project_repository.get_by_public_id(session, user.organization_id, public_id)
-    # user.orgnization id is the user whioch is logged
-    # in it uses cget_cuurnetnt_user dependency for that
-    # you can see user is the currentuserdepen and which give
-    # user orgniazation id only one who is logged in
+    # user.organization_id: the logged-in user's organization. `user` comes from
+    # CurrentUserDep (get_current_user), so it is always the caller's own organization.
     #
     if project is None:
         raise NotFoundError("Project")
@@ -197,27 +197,6 @@ def require_project_permission(
     return _project_guard(((feature, action),), allowed_when_archived=allowed_when_archived)
 
 
-def require_any_project_permission(*grants: tuple[Feature, Action]) -> params.Depends:
-    """Like require_project_permission for reads that one of several
-    permissions allows, e.g. MEM-1: ``members.view`` OR ``tasks.view``."""
-    return _project_guard(
-        grants, allowed_when_archived=all(action is Action.VIEW for _, action in grants)
-    )
-
-
-def _project_guard(
-    grants: tuple[tuple[Feature, Action], ...], *, allowed_when_archived: bool
-) -> params.Depends:
-    async def check(context: ProjectContextDep) -> ProjectContext:
-        if not any(context.permissions.allows(feature, action) for feature, action in grants):
-            raise PermissionDeniedError()
-        if context.is_archived and not allowed_when_archived:
-            raise ProjectArchivedError()
-        return context
-
-    return Depends(check)
-
-
 # require_project_permission in simple words:
 # "Before this route runs, make sure the user may do THIS action in THIS project."
 #
@@ -229,7 +208,7 @@ def _project_guard(
 #   2. Does their role allow the action? (permissions.allows)     no -> 403
 #   3. Is it a write in an archived project?                      yes -> 409
 #
-# How a route uses it (not used by any route yet; for project/task/member routes):
+# How a route uses it (projects, members, teams, spaces, statuses, tasks, comments):
 #
 #   @router.post(
 #       "/projects/{public_id}/tasks",
@@ -244,3 +223,57 @@ def _project_guard(
 #
 # Org version: require_org_permission (organization, users, roles). This one is for
 # things inside a project.
+
+
+def require_any_project_permission(*grants: tuple[Feature, Action]) -> params.Depends:
+    """Like require_project_permission for reads that one of several
+    permissions allows, e.g. MEM-1: ``members.view`` OR ``tasks.view``."""
+    return _project_guard(
+        grants, allowed_when_archived=all(action is Action.VIEW for _, action in grants)
+    )
+
+
+# require_any_project_permission(*grants):
+#   Guard for a project route where ANY ONE of several permissions is enough.
+#   e.g. MEM-1 members list: require_any_project_permission(
+#            (Feature.MEMBERS, Action.VIEW), (Feature.TASKS, Action.VIEW))
+#        -> members.view OR tasks.view
+#   allowed_when_archived = True only if ALL pairs are VIEW (a read), so it also
+#   works in an archived project; any write pair -> blocked there (409).
+#   Doesn't check anything itself: passes the pairs to _project_guard.
+
+
+def _project_guard(
+    grants: tuple[tuple[Feature, Action], ...], *, allowed_when_archived: bool
+) -> params.Depends:
+    async def check(context: ProjectContextDep, session: SessionDep) -> ProjectContext:
+        if not any(context.permissions.allows(feature, action) for feature, action in grants):
+            raise PermissionDeniedError()
+        if not allowed_when_archived:
+            # A write refused in archived projects: lock the project row against
+            # a simultaneous archive and re-read its status under that lock.
+            status = await project_repository.lock_for_child_write(session, context.project.id)
+            if status == ProjectStatus.ARCHIVED:
+                raise ProjectArchivedError()
+        return context
+
+    return Depends(check)
+
+
+# _project_guard(grants, allowed_when_archived):
+#   Shared checking code behind both project guards (require_project_permission
+#   passes one pair, require_any_project_permission passes several).
+#   The _ = private to this file; routes never call it directly.
+#   Returns Depends(check); on every request FastAPI runs check():
+#     1. ProjectContextDep -> get_project_context runs first     -> 404 if can't see
+#     2. any(...allows(feature, action)...) -> at least ONE pair -> 403 if none
+#     3. archived and not allowed_when_archived                  -> 409
+#     4. return context -> route gets project + permissions, no reload
+#   Order: 404 -> 403 -> 409.
+
+# require_any_project_permission: route guard where ANY ONE of several permissions
+# is enough (e.g. members.view OR tasks.view). Works in archived projects only if
+# all are VIEW. Passes the pairs to _project_guard.
+
+# _project_guard: shared check for both project guards: can't see project -> 404,
+# no allowed pair -> 403, write in archived project -> 409, else returns the context.
