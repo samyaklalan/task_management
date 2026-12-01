@@ -174,6 +174,12 @@ A `page` beyond the last page returns an empty `items` array with correct metada
 3. If the user has neither an org-wide role nor a role on this project, the project doesn't exist for them: `404`.
 4. The result is calculated once per request in one query (`user_roles` joined with `role_permissions`) and reused by every check in that request.
 
+**Project-route checks** (`/projects/{public_id}/...`) run in this order:
+
+1. Find the project within the caller's organization and load the caller's org-wide and project roles. If the project is missing, belongs to another organization, or the caller has no project visibility, return `404`.
+2. Check the requested action. If the caller can see the project but lacks permission, return `403`. For routes accepting alternative permissions, any one listed permission is sufficient (for example, `members.view` or `tasks.view`).
+3. Reads are allowed in archived projects. Writes return `409 project_archived` unless the route explicitly allows them (such as unarchiving). A route accepting alternative permissions remains available in an archived project only if every alternative is read-only (`view`). The route receives the project and resolved permissions together, avoiding another lookup.
+
 ### 5.3 Default Admin role
 
 `POST /auth/register` creates a role named `Admin` with all four actions on all ten features, and assigns it org-wide to the registering user (A-2). Every other role is created by admins.
@@ -458,6 +464,13 @@ Request:
   "expected_updated_at": "2026-11-16T07:30:00Z"
 }
 ```
+
+**Update behavior:**
+
+1. Only the `name` and `description` fields sent by the client are applied. `expected_updated_at` is used for optimistic concurrency.
+2. If neither editable field is sent, no fields are changed, but the timestamp is still checked.
+3. If the timestamp does not match the current organization, the API returns `409 stale_update` with the current version in `error.details.current`.
+4. If the timestamp matches, the request succeeds with `200`. Comparison is by timestamp, not by field values, so sending an unchanged value still performs an update.
 
 Response `200`: same as ORG-1.
 

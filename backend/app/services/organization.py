@@ -13,26 +13,6 @@ async def get(session: AsyncSession, organization_id: int) -> OrganizationOut:
     return OrganizationOut.model_validate(organization)
 
 
-# vaidating the output with orgabnization schema
-
-# truy ro get the org by id using load function it
-# retiuns organization else raise eror
-
-
-# How update works:
-#   1. values = only the fields the client sent (name and/or description),
-#      without expected_updated_at.
-#   2. Values sent -> update_if_unchanged updates the organization, but only if
-#      updated_at still equals expected_updated_at. Returns the updated
-#      organization, or None (someone else saved first).
-#   3. No values sent -> NOTHING is updated. _load gets the organization:
-#      updated_at == expected_updated_at -> updated = current (unchanged);
-#      otherwise -> updated = None.
-#   4. updated is None -> rollback, load the current organization, raise 409
-#      stale_update with it in details.current.
-#   5. Otherwise -> commit and return the organization (200).
-# It compares the updated_at TIME, not the values: sending the same name again
-# still updates, as long as updated_at matches.
 async def update(
     session: AsyncSession, organization_id: int, data: UpdateOrganizationRequest
 ) -> OrganizationOut:
