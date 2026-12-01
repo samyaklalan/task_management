@@ -5,7 +5,7 @@ import secrets
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, StringConstraints, model_validator
 
 from app.models.organization import (
     ORGANIZATION_NAME_MAX_LENGTH,
@@ -61,6 +61,8 @@ def slugify(text: str) -> str:
 class RegisterRequest(RequestModel):
     """AUTH-1. ``organization_slug`` is optional; it's made from the name if left out."""
 
+    _organization_slug_was_generated: bool = PrivateAttr(default=False)
+
     organization_name: OrganizationName
     organization_slug: OrganizationSlug | None = None
     name: PersonName
@@ -70,6 +72,7 @@ class RegisterRequest(RequestModel):
     @model_validator(mode="after")
     def _fill_in_slug(self) -> "RegisterRequest":
         if self.organization_slug is None:
+            self._organization_slug_was_generated = True
             # Fallback for names with no Latin letters or digits, e.g. "株式会社".
             self.organization_slug = slugify(self.organization_name) or (
                 f"org-{secrets.token_hex(4)}"

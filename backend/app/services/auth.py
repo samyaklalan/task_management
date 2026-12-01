@@ -5,6 +5,7 @@ Services hold the business rules and decide when the transaction ends
 thin.
 """
 
+import secrets
 from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -22,7 +23,8 @@ from app.core.security import (
     verify_password,
 )
 from app.db.errors import constraint_name
-from app.models import User
+from app.models import Organization, User
+from app.models.organization import ORGANIZATION_SLUG_MAX_LENGTH
 from app.repositories import organization as organization_repository
 from app.repositories import role as role_repository
 from app.repositories import token as token_repository
@@ -38,6 +40,39 @@ _REGISTER_CONFLICTS = {
     ),
     "uq_users_email": ("email", "An account with this email already exists."),
 }
+_MAX_GENERATED_SLUG_SUFFIX_ATTEMPTS = 3
+
+
+def _with_random_slug_suffix(slug: str) -> str:
+    suffix = secrets.token_hex(4)
+    prefix_length = ORGANIZATION_SLUG_MAX_LENGTH - len(suffix) - 1
+    prefix = slug[:prefix_length].rstrip("-")
+    return f"{prefix}-{suffix}"
+
+
+async def _create_organization(session: AsyncSession, data: RegisterRequest) -> Organization:
+    if data.organization_slug is None:
+        raise RuntimeError("RegisterRequest must contain a validated organization slug.")
+    base_slug = data.organization_slug
+    slug = base_slug
+    for suffix_attempt in range(_MAX_GENERATED_SLUG_SUFFIX_ATTEMPTS + 1):
+        try:
+            return await organization_repository.create(
+                session, name=data.organization_name, slug=slug
+            )
+        except IntegrityError as exc:
+            await session.rollback()
+            if constraint_name(exc) != "uq_organizations_slug":
+                raise
+            if not data._organization_slug_was_generated:
+                raise
+            if suffix_attempt == _MAX_GENERATED_SLUG_SUFFIX_ATTEMPTS:
+                raise ConflictError(
+                    "Could not allocate an organization URL. Please try signing up again."
+                ) from exc
+            slug = _with_random_slug_suffix(base_slug)
+
+    raise AssertionError("Generated slug retry loop ended unexpectedly.")
 
 
 async def register(session: AsyncSession, data: RegisterRequest) -> LoginResponse:
@@ -49,9 +84,7 @@ async def register(session: AsyncSession, data: RegisterRequest) -> LoginRespons
     password_hash = await hash_password(data.password)
 
     try:
-        organization = await organization_repository.create(
-            session, name=data.organization_name, slug=data.organization_slug
-        )
+        organization = await _create_organization(session, data)
         role = await role_repository.create(
             session, organization_id=organization.id, name=ADMIN_ROLE_NAME
         )
@@ -82,6 +115,7 @@ async def login(session: AsyncSession, data: LoginRequest) -> LoginResponse:
     the same time, so nobody can find out which emails have accounts."""
     now = datetime.now(UTC)
     user = await user_repository.get_by_email_with_password(session, data.email)
+    await session.commit()
 
     if user is None:
         await verify_dummy_password(data.password)  # same work as a real check

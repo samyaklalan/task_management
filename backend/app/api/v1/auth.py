@@ -18,7 +18,12 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     "/register",
     status_code=status.HTTP_201_CREATED,
     summary="Sign up: new organization and its first admin (AUTH-1)",
-    responses={409: {"model": ErrorResponse, "description": "Email or slug already taken"}},
+    responses={
+        409: {
+            "model": ErrorResponse,
+            "description": "Email or explicit slug taken; generated slug allocation failed",
+        }
+    },
 )
 async def register(body: RegisterRequest, session: SessionDep, response: Response) -> LoginResponse:
     response.headers["Cache-Control"] = "no-store"

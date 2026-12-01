@@ -16,6 +16,7 @@ from app.db.session import get_session
 from app.main import create_app
 from app.models import Organization, RefreshToken, Role, RolePermission, User, UserRole
 from app.repositories.user import set_password_hash
+from app.services import auth as auth_service
 from tests.factories import make_user
 
 pytestmark = pytest.mark.anyio
@@ -105,21 +106,63 @@ async def test_email_is_saved_lowercase(
     assert response.json()["user"]["email"] == "asha@acme.com"
 
 
-async def test_taken_slug_is_a_conflict_and_nothing_is_created(
+@pytest.mark.parametrize(
+    ("organization_name", "base_slug"),
+    [("Acme Corp", "acme-corp"), ("A" * 70, "a" * 60)],
+)
+async def test_taken_generated_slug_gets_a_random_suffix(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    organization_name: str,
+    base_slug: str,
+) -> None:
+    registration = REGISTER | {"organization_name": organization_name}
+    first = await client.post("/auth/register", json=registration)
+    assert first.status_code == 201
+
+    second = await client.post(
+        "/auth/register",
+        json=registration | {"email": "ravi@acme.com", "name": "Ravi"},
+    )
+
+    assert second.status_code == 201
+    second_organization = await db_session.scalar(
+        select(Organization).where(Organization.slug != base_slug)
+    )
+    assert second_organization is not None
+    expected_prefix = f"{base_slug[:51].rstrip('-')}-"
+    assert second_organization.slug.startswith(expected_prefix)
+    assert len(second_organization.slug) <= 60
+    suffix = second_organization.slug.removeprefix(expected_prefix)
+    assert len(suffix) == 8 and all(character in "0123456789abcdef" for character in suffix)
+    assert await count(db_session, Organization) == 2
+    assert await count(db_session, User) == 2
+
+
+async def test_taken_explicit_slug_is_a_conflict_and_nothing_is_created(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     first = await client.post("/auth/register", json=REGISTER)
     assert first.status_code == 201
 
     second = await client.post(
-        "/auth/register", json=REGISTER | {"email": "ravi@acme.com", "name": "Ravi"}
+        "/auth/register",
+        json=REGISTER
+        | {
+            "email": "ravi@acme.com",
+            "name": "Ravi",
+            "organization_slug": "acme-corp",
+        },
     )
 
     assert second.status_code == 409
     error = second.json()["error"]
     assert error["code"] == "conflict"
     assert error["details"] == [
-        {"field": "organization_slug", "message": "This organization URL is already taken."}
+        {
+            "field": "organization_slug",
+            "message": "This organization URL is already taken.",
+        }
     ]
     assert await count(db_session, Organization) == 1
     assert await count(db_session, User) == 1
@@ -153,7 +196,10 @@ async def test_taken_email_is_a_conflict_and_the_new_organization_is_rolled_back
     ],
 )
 async def test_invalid_register_body_is_a_validation_error(
-    client: httpx.AsyncClient, db_session: AsyncSession, changes: dict[str, Any], field: str
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    changes: dict[str, Any],
+    field: str,
 ) -> None:
     response = await client.post("/auth/register", json=REGISTER | changes)
 
@@ -178,7 +224,8 @@ async def test_login(
     client: httpx.AsyncClient, db_session: AsyncSession, registered: dict[str, Any]
 ) -> None:
     response = await client.post(
-        "/auth/login", json={"email": "Asha@Acme.com", "password": "correct-horse-battery"}
+        "/auth/login",
+        json={"email": "Asha@Acme.com", "password": "correct-horse-battery"},
     )
 
     assert response.status_code == 200
@@ -190,6 +237,27 @@ async def test_login(
     assert body["refresh_token"] != registered["refresh_token"]
     sessions = RefreshToken.user_id == registered["user"]["id"]
     assert await count(db_session, RefreshToken, sessions) == 2
+
+
+async def test_login_ends_lookup_transaction_before_password_verification(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    registered: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def verify_password_without_open_transaction(_password: str, _password_hash: str) -> bool:
+        assert not db_session.in_transaction()
+        return True
+
+    monkeypatch.setattr(auth_service, "verify_password", verify_password_without_open_transaction)
+    monkeypatch.setattr(auth_service, "password_needs_rehash", lambda _password_hash: False)
+
+    response = await client.post(
+        "/auth/login",
+        json={"email": "asha@acme.com", "password": "correct-horse-battery"},
+    )
+
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -227,7 +295,8 @@ async def test_inactive_user_gets_the_same_answer(
     )
 
     response = await client.post(
-        "/auth/login", json={"email": "gone@acme.com", "password": "correct-horse-battery"}
+        "/auth/login",
+        json={"email": "gone@acme.com", "password": "correct-horse-battery"},
     )
 
     assert response.status_code == 401
