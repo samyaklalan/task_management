@@ -1,4 +1,4 @@
-"""Users: your own profile and user administration (docs/api.md, USR-1 to USR-4)."""
+"""Users: your own profile and user administration (docs/api.md, USR-1 to USR-7)."""
 
 import secrets
 from datetime import UTC, datetime
@@ -6,12 +6,20 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import ConflictError
+from app.core.exceptions import (
+    ConflictError,
+    InvalidReferenceError,
+    NotFoundError,
+    SelfLockoutError,
+    StaleUpdateError,
+)
 from app.core.permissions import Action, Feature
 from app.core.security import hash_password
 from app.db.errors import constraint_name
 from app.models import User
 from app.repositories import organization as organization_repository
+from app.repositories import role as role_repository
+from app.repositories import token as token_repository
 from app.repositories import user as user_repository
 from app.schemas.common import Page, RoleRef, SortOrder
 from app.schemas.user import (
@@ -20,7 +28,10 @@ from app.schemas.user import (
     MeOrganization,
     MeResponse,
     OrgPermissions,
+    OrgRoleResponse,
+    SetOrgRoleRequest,
     UpdateMeRequest,
+    UpdateUserRequest,
     UserOut,
     UserSort,
 )
@@ -36,29 +47,10 @@ _ME_FEATURES = (Feature.ORGANIZATION, Feature.USERS, Feature.ROLES, Feature.PROJ
 # ── USR-1 and USR-2: me ───────────────────────────────────────────────────────
 
 
-# How get_me works:
-#   1. permissions is NOT a request body (GET /me has none). It comes from the
-#      OrgPermissionsDep dependency: load_permissions already read the user's
-#      org-level role and what it allows from the database.
-#   2. Load the organization by user.organization_id.
-#   3. For each of the 4 features (_ME_FEATURES) and each action (view, create,
-#      edit, delete): action in permissions.org_grants[feature] -> True if the
-#      role allows it, False if not.
-#   4. Build MeResponse: id, name, email, organization, org_role and these flags.
-# MeResponse is ALWAYS returned; a user with no permissions just gets all False.
 async def get_me(session: AsyncSession, user: User, permissions: Permissions) -> MeResponse:
     """``permissions`` are the user's org-wide permissions, already loaded for
     this request (app/api/deps.py), so no extra query is needed for them."""
     organization = await organization_repository.get_by_id(session, user.organization_id)
-    # flags: a yes/no table, 4 features x 4 actions (view, create, edit, delete).
-    #   - Outer loop: the 4 features in _ME_FEATURES.
-    #   - Inner loop: action in permissions.org_grants[feature] -> True if the
-    #     user's role allows it, False if not.
-    #   - ActionFlags(**{...}): the 4 answers as an object (** = dict keys become
-    #     field names); stored under feature.value, e.g. "users".
-    #   - Example: a role with USERS: {VIEW, CREATE} gives "users": view=True,
-    #     create=True, edit=False, delete=False. Features not in the role: all False.
-    #   - Same as two normal for loops, written as one expression.
     flags = {
         feature.value: ActionFlags(
             **{action.value: action in permissions.org_grants[feature] for action in Action}
@@ -98,38 +90,14 @@ async def list_users(
     page: PageParams,
 ) -> Page[UserOut]:
     rows, pagination = await user_repository.list_in_organization(
-        session,
-        organization_id,
-        q=q,
-        is_active=is_active,
-        sort=sort,
-        order=order,
-        page=page,
+        session, organization_id, q=q, is_active=is_active, sort=sort, order=order, page=page
     )
-    # Each row is (user, role_id, role_name). _user_out runs once per row and the
-    # results become items. Page[T] = items (a list of T, here UserOut) plus
-    # pagination (page, page_size, total_items, ...) from paginate().
     items = [_user_out(user, role_id, role_name) for user, role_id, role_name in rows]
     return Page[UserOut](items=items, pagination=pagination)
 
 
-# How create_user works (USR-4, POST /users: an admin adds a new user):
-#   1. Get the time (now), used for the link's expiry.
-#   2. Hash a RANDOM password (not the user's: the admin never sets it), so the
-#      account can't be used until the user sets their own through the link.
-#   3. user_repository.create(organization_id, name, email, password_hash).
-#      The user gets no role yet (an admin assigns one later, USR-6).
-#   4. IntegrityError -> rollback (on any); duplicate email -> 409, anything
-#      else is raised as is. Insert and catch, never check-then-insert.
-#   5. create_password_link(user.id, now): single-use token, expires in 30 minutes.
-#   6. Commit FIRST, then send_invitation(user.email, link), so the link works
-#      before it's sent.
-#   7. Return one UserOut with org_role: null (status 201).
 async def create_user(
-    session: AsyncSession,
-    organization_id: int,
-    data: CreateUserRequest,
-    email_sender: EmailSender,
+    session: AsyncSession, organization_id: int, data: CreateUserRequest, email_sender: EmailSender
 ) -> UserOut:
     """Add a colleague to the caller's organization. They get no role (an admin
     assigns one, USR-6) and an email with a link to set their own password."""
@@ -157,20 +125,89 @@ async def create_user(
     link = await create_password_link(session, user.id, now)
     await session.commit()  # the link must work before it's sent
     await email_sender.send_invitation(to=user.email, link=link)
-    # A single UserOut, not a Page. The new user has no role yet -> org_role: null.
     return _user_out(user, None, None)
 
 
-# _user_out builds ONE UserOut (the response for one user) from a User plus their role:
-#   - copies the safe fields: id, name, email, is_active, created_at, updated_at
-#     (never password_hash);
-#   - org_role: RoleRef(id, name), e.g. {"id": 1, "name": "Admin"}, or None (null)
-#     when there is no role.
-# Needed because the role isn't part of the User model, so
-# UserOut.model_validate(user) couldn't fill org_role; the role comes from the
-# query's Role.id and Role.name columns.
-# Used by list_users (once per row -> Page[UserOut]) and create_user (one UserOut,
-# role None). The _ means it's private to this file.
+# ── USR-5 to USR-7: change, deactivate, org role ─────────────────────────────
+
+
+async def update_user(
+    session: AsyncSession, caller: User, user_id: int, data: UpdateUserRequest
+) -> UserOut:
+    """Rename, deactivate or reactivate a user of the caller's organization.
+    Deactivating logs them out of every device in the same transaction."""
+    now = datetime.now(UTC)
+    # Read before any rollback: a rollback expires every loaded object, and
+    # reading an expired attribute would need a (forbidden) lazy query.
+    organization_id = caller.organization_id
+    target = await _get_user(session, organization_id, user_id)
+    if data.is_active is False and target.id == caller.id:
+        raise SelfLockoutError("You cannot deactivate yourself.")  # A-13
+
+    values = data.model_dump(include=data.model_fields_set - {"expected_updated_at"})
+    if values:
+        updated = await user_repository.update_if_unchanged(
+            session, target.id, expected_updated_at=data.expected_updated_at, values=values
+        )
+    else:
+        updated = target if target.updated_at == data.expected_updated_at else None
+
+    if updated is None:
+        await session.rollback()
+        current = await _with_org_role(session, await _get_user(session, organization_id, user_id))
+        raise StaleUpdateError(current=current.model_dump(mode="json"))
+
+    if data.is_active is False:
+        await token_repository.revoke_all_refresh_tokens(session, target.id, now)
+    result = await _with_org_role(session, updated)
+    await session.commit()
+    return result
+
+
+async def set_org_role(
+    session: AsyncSession, caller: User, user_id: int, data: SetOrgRoleRequest
+) -> OrgRoleResponse:
+    """Give or replace the user's org-wide role (USR-6)."""
+    target = await _get_user(session, caller.organization_id, user_id)
+    if target.id == caller.id:
+        raise SelfLockoutError("You cannot change your own organization role.")  # A-13
+    role = await role_repository.get_in_organization(session, caller.organization_id, data.role_id)
+    if role is None:  # unknown, or another organization's role: same answer
+        raise InvalidReferenceError("role_id", "This role doesn't exist in your organization.")
+
+    try:
+        await role_repository.set_org_role(session, user_id=target.id, role_id=role.id)
+    except IntegrityError as exc:  # the role was deleted a moment ago
+        await session.rollback()
+        raise InvalidReferenceError(
+            "role_id", "This role doesn't exist in your organization."
+        ) from exc
+    await session.commit()
+    return OrgRoleResponse(user_id=target.id, role=RoleRef(id=role.id, name=role.name))
+
+
+async def remove_org_role(session: AsyncSession, caller: User, user_id: int) -> None:
+    """Remove the user's org-wide role (USR-7). Their project roles stay.
+    Removing a role the user doesn't have is fine (nothing to do)."""
+    target = await _get_user(session, caller.organization_id, user_id)
+    if target.id == caller.id:
+        raise SelfLockoutError("You cannot remove your own organization role.")  # A-13
+    await role_repository.remove_org_role(session, target.id)
+    await session.commit()
+
+
+async def _get_user(session: AsyncSession, organization_id: int, user_id: int) -> User:
+    user = await user_repository.get_in_organization(session, organization_id, user_id)
+    if user is None:
+        raise NotFoundError("User")
+    return user
+
+
+async def _with_org_role(session: AsyncSession, user: User) -> UserOut:
+    role = await role_repository.get_org_role(session, user.id)
+    return _user_out(user, role.id if role else None, role.name if role else None)
+
+
 def _user_out(user: User, role_id: int | None, role_name: str | None) -> UserOut:
     return UserOut(
         id=user.id,

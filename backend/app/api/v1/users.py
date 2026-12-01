@@ -1,7 +1,4 @@
-"""USR-1 to USR-4: your profile and user administration (docs/api.md, section 8).
-
-USR-5 to USR-7 (update, deactivate, org roles) follow in M5b.
-"""
+"""USR-1 to USR-7: your profile and user administration (docs/api.md, section 8)."""
 
 from typing import Annotated
 
@@ -14,44 +11,25 @@ from app.api.deps import (
     SessionDep,
     require_org_permission,
 )
-
-# to get current userbased on authorization
-#  based on token or bearer tokem help yo finf the one who is logged in
-# emailsenddep to send email when forget pass is there or rset link and
-# orgnizationpermissiondepenede for see the role ois
-#  organization levle to get the user who is habing organization levl role
-# require_org_permissioms is used to see the feature is having with the org_levl one or not
-# if feature is there then give depenecy else rais eerior
 from app.core.permissions import Action, Feature
-from app.schemas.common import ErrorResponse, Page, SortOrder
-
-# for valid or structred valid repsonse we use the eror repsonse having message detail and code
-# sort order SortOrder = Literal["asc", "desc"] for pagination
-#
+from app.schemas.common import ErrorResponse, IdPath, Page, SortOrder
 from app.schemas.user import (
     CreateUserRequest,
     MeResponse,
+    OrgRoleResponse,
+    SetOrgRoleRequest,
     UpdateMeRequest,
+    UpdateUserRequest,
     UserOut,
     UserSort,
 )
-
-# Schema fields:
-#   CreateUserRequest: name, email
-#   MeResponse: id, name, email, organization, org_role, org_permissions
-#   UpdateMeRequest: name
-#   UserOut: id, name, email, is_active, org_role, created_at, updated_at
-#   UserSort: "name", "email", "created_at"
-# action we have crud as true or false and featurea ssorganization task project etc
 from app.services import user as user_service
 from app.utils.pagination import PageQuery
 from app.utils.search import SearchQuery
 
-# search query as to search user atleast 3 charcter need to be send
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-# take session for intercating with db and summary and permisisons and return mereposne
 @router.get("/me", summary="Who am I: profile, organization, org role and permissions (USR-1)")
 async def get_me(
     session: SessionDep, user: CurrentUserDep, permissions: OrgPermissionsDep
@@ -59,16 +37,6 @@ async def get_me(
     return await user_service.get_me(session, user, permissions)
 
 
-# PATCH /users/me (USR-2): the logged-in user changes their own NAME and gets a
-# MeResponse back (same as GET /me, with the new name).
-#   1. UpdateMeRequest checks name: trimmed (spaces at start/end removed), 1 to max
-#      length, optional. NOT lowercased: case is kept as typed ("SAMYAK" stays).
-#   2. user_service.update_me -> user_repository.set_name (updates name and
-#      updated_at), then commit.
-#   3. Returns get_me(...) -> MeResponse with the new name.
-# Sending {} (no name) changes nothing and returns the current MeResponse.
-# Only email is lowercased (Email type); sorting the user list ignores case
-# (func.lower) but never changes the stored name.
 @router.patch("/me", summary="Change your own display name (USR-2)")
 async def update_me(
     body: UpdateMeRequest,
@@ -116,9 +84,54 @@ async def list_users(
     },
 )
 async def create_user(
-    body: CreateUserRequest,
-    session: SessionDep,
-    user: CurrentUserDep,
-    email_sender: EmailSenderDep,
+    body: CreateUserRequest, session: SessionDep, user: CurrentUserDep, email_sender: EmailSenderDep
 ) -> UserOut:
     return await user_service.create_user(session, user.organization_id, body, email_sender)
+
+
+@router.patch(
+    "/{user_id}",
+    summary="Rename, deactivate or reactivate a user (USR-5)",
+    dependencies=[require_org_permission(Feature.USERS, Action.EDIT)],
+    responses={
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse, "description": "stale_update or self_lockout"},
+    },
+)
+async def update_user(
+    user_id: IdPath, body: UpdateUserRequest, session: SessionDep, user: CurrentUserDep
+) -> UserOut:
+    return await user_service.update_user(session, user, user_id, body)
+
+
+@router.put(
+    "/{user_id}/org-role",
+    summary="Give or replace a user's organization-wide role (USR-6)",
+    dependencies=[require_org_permission(Feature.ROLES, Action.EDIT)],
+    responses={
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse, "description": "self_lockout"},
+        422: {"model": ErrorResponse, "description": "invalid_reference: unknown role"},
+    },
+)
+async def set_org_role(
+    user_id: IdPath, body: SetOrgRoleRequest, session: SessionDep, user: CurrentUserDep
+) -> OrgRoleResponse:
+    return await user_service.set_org_role(session, user, user_id, body)
+
+
+@router.delete(
+    "/{user_id}/org-role",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a user's organization-wide role; project roles stay (USR-7)",
+    dependencies=[require_org_permission(Feature.ROLES, Action.EDIT)],
+    responses={
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse, "description": "self_lockout"},
+    },
+)
+async def remove_org_role(user_id: IdPath, session: SessionDep, user: CurrentUserDep) -> None:
+    await user_service.remove_org_role(session, user, user_id)

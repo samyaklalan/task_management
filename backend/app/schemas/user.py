@@ -23,13 +23,12 @@ from pydantic import (
 )
 
 from app.models.user import USER_EMAIL_MAX_LENGTH, USER_NAME_MAX_LENGTH
-from app.schemas.common import RequestModel, RoleRef
+from app.schemas.common import Id, RequestModel, RoleRef
 
 # ── Shared field types ────────────────────────────────────────────────────────
 
 PersonName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=USER_NAME_MAX_LENGTH),
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=USER_NAME_MAX_LENGTH)
 ]
 
 # Emails are stored lowercase (CHECK ck_users_email_lowercase), so "Asha@Acme.com"
@@ -54,7 +53,6 @@ def _reject_null(value: object) -> object:
 # ── Responses ─────────────────────────────────────────────────────────────────
 
 
-# anyone who logs in (themselves)
 class UserSummary(BaseModel):
     """The ``user`` object in the login response (AUTH-2)."""
 
@@ -65,8 +63,6 @@ class UserSummary(BaseModel):
     email: str
 
 
-# Yes. MeOrganization describes the organization
-#  the logged-in user belongs to. I
 class MeOrganization(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -81,13 +77,6 @@ class ActionFlags(BaseModel):
     delete: bool = False
 
 
-# rgPermissions()
-# organization: view=False create=False edit=False delete=False
-# users:        view=False create=False edit=False delete=False
-# roles:        view=False create=False edit=False delete=False
-# projects:     view=False create=False edit=False delete=False
-
-
 class OrgPermissions(BaseModel):
     """The four organization-level features (section 5.1). All false when the
     user has no org-wide role."""
@@ -98,7 +87,6 @@ class OrgPermissions(BaseModel):
     projects: ActionFlags = ActionFlags()
 
 
-# the logged-in user (themselves)
 class MeResponse(BaseModel):
     """USR-1 and USR-2."""
 
@@ -110,15 +98,6 @@ class MeResponse(BaseModel):
     org_permissions: OrgPermissions
 
 
-# MeResponse is used by the routes where the logged-
-# in user reads or changes their own profile. Its docstring says USR-1 and USR-2:
-
-
-# Route	Method	What it does	Request	Response
-# USR-1 /me	GET	"Who am I?": fetch my own profile
-# none	MeResponse
-##SR-2 /me	PATCH	update my own display name
-# UpdateMeRequest (name only)	MeResponse
 class UserOut(BaseModel):
     """One user in the administration list (USR-3, USR-4, USR-5)."""
 
@@ -129,8 +108,6 @@ class UserOut(BaseModel):
     email: str
     is_active: bool
     org_role: RoleRef | None
-    # roleref will come frokm the role table as we only need ifd and role not
-    # view and delete or all crud permiision on diff feture
     created_at: datetime
     updated_at: datetime
 
@@ -140,7 +117,6 @@ class OrgRoleResponse(BaseModel):
 
     user_id: int
     role: RoleRef
-    # userid and roleid based on id role.name manager or led etc
 
 
 # ── Requests ──────────────────────────────────────────────────────────────────
@@ -150,8 +126,7 @@ class UpdateMeRequest(RequestModel):
     """USR-2. Only the display name can be changed here."""
 
     name: PersonName | None = None
-    # ti update the name means a route to uodate the user name whio is login but
-    # name cannt be null
+
     _not_null = field_validator("name")(_reject_null)
 
 
@@ -176,13 +151,4 @@ class UpdateUserRequest(RequestModel):
 class SetOrgRoleRequest(RequestModel):
     """USR-6."""
 
-    # as it imported the request model from common.py and the role ref is also imported
-    # from common.py
-    # so by calllingf the route it will get tje user_id and role_id is set other fields
-    #  which are send will be ignored as the request model has extra="forbid" in common.py
-    # userole table also have project_id
-    # but due to forbid we are only allowed to send the fields in the chema
-    # no other fields will be accepted and if sent will be rejected with 422 error
-    # forbid also checks the fields belong to the model or not if not it will
-    #  throw 422 error
-    role_id: int = Field(ge=1)
+    role_id: Id

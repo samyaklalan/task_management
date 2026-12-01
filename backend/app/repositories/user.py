@@ -9,6 +9,7 @@ into ``409 conflict`` (insert and catch, never check-then-insert).
 loads it, for login. Everything else returns users without it.
 """
 
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Select, and_, func, or_, select, update
@@ -80,6 +81,20 @@ async def set_password_hash(session: AsyncSession, user_id: int, password_hash: 
     """
     await session.execute(
         update(User).where(User.id == user_id).values(password_hash=password_hash)
+    )
+
+
+async def update_if_unchanged(
+    session: AsyncSession, user_id: int, *, expected_updated_at: datetime, values: dict[str, Any]
+) -> User | None:
+    """Optimistic update in one statement (see repositories/organization.py).
+    ``None``: someone else saved since ``expected_updated_at``."""
+    return await session.scalar(
+        update(User)
+        .where(User.id == user_id, User.updated_at == expected_updated_at)
+        .values(**values)
+        .returning(User)
+        .execution_options(populate_existing=True)
     )
 
 
