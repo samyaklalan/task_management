@@ -8,14 +8,17 @@ import anyio
 import httpx
 import pytest
 from argon2 import PasswordHasher
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.security import decode_access_token, hash_password, hash_token
 from app.db.session import get_session
 from app.main import create_app
 from app.models import Organization, RefreshToken, Role, RolePermission, User, UserRole
+from app.repositories.user import set_password_hash
 from tests.factories import make_user
+
+pytestmark = pytest.mark.anyio
 
 REGISTER = {
     "organization_name": "Acme Corp",
@@ -249,6 +252,20 @@ async def test_login_upgrades_an_old_password_hash(
         "/auth/login", json={"email": "old@acme.com", "password": "old-password"}
     )
     assert again.status_code == 200
+
+
+async def test_set_password_hash_updates_updated_at(db_session: AsyncSession) -> None:
+    user = await make_user(db_session)
+    previous_updated_at = datetime(2000, 1, 1, tzinfo=UTC)
+    await db_session.execute(
+        update(User).where(User.id == user.id).values(updated_at=previous_updated_at)
+    )
+
+    await set_password_hash(db_session, user.id, "updated-password-hash")
+
+    updated_at = await db_session.scalar(select(User.updated_at).where(User.id == user.id))
+    assert updated_at is not None
+    assert updated_at > previous_updated_at
 
 
 async def test_login_body_is_validated(client: httpx.AsyncClient) -> None:
