@@ -43,10 +43,6 @@ class User(TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(USER_NAME_MAX_LENGTH))
     email: Mapped[str] = mapped_column(String(USER_EMAIL_MAX_LENGTH))
-    # defer hide the co;lumn so select user is run only fetch all field except password
-    # defref_raiseload as true
-    # raiseinload measn it will give youeror right awaya nd tell
-    # toy the cloumn not loaded you nee to ask for it
     # Deferred: never loaded by a normal ``select(User)``. Reading it without asking
     # for it explicitly raises an error instead of quietly running another query.
     # Only login and password changes load it, with ``undefer(User.password_hash)``.

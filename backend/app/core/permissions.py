@@ -9,6 +9,8 @@ This file is the only list of valid features (the database doesn't check them).
 
 from enum import StrEnum
 
+from app.models.role import ADMIN_ROLE_NAME
+
 
 class Feature(StrEnum):
     ORGANIZATION = "organization"
@@ -37,8 +39,6 @@ class Action(StrEnum):
 
 # Features that only the user's organization-wide role can grant (A-5, rule 1).
 ORG_FEATURES = {Feature.ORGANIZATION, Feature.USERS, Feature.ROLES}
-
-ADMIN_ROLE_NAME = "Admin"
 
 
 def is_org_scoped(feature: Feature, action: Action) -> bool:
