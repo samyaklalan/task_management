@@ -1,23 +1,30 @@
-"""Sign-up, login and password reset (docs/api.md, AUTH-1, AUTH-2 and AUTH-5).
+"""Sign-up, login, sessions and password reset (docs/api.md, AUTH-1 to AUTH-6).
 
 Services hold the business rules and decide when the transaction ends
 (``commit``). They raise the errors of app/core/exceptions.py; the routers stay
 thin.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import ConflictError, InvalidCredentialsError
+from app.core.exceptions import (
+    ConflictError,
+    InvalidCredentialsError,
+    InvalidTokenError,
+    TokenAlreadyRotatedError,
+    TokenReusedError,
+)
 from app.core.permissions import ADMIN_ROLE_NAME, admin_permission_rows
 from app.core.security import (
     create_access_token,
     generate_token,
     hash_password,
+    hash_token,
     password_needs_rehash,
     verify_dummy_password,
     verify_password,
@@ -32,22 +39,18 @@ from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
     MessageResponse,
+    PasswordResetConfirm,
     PasswordResetRequest,
+    RefreshRequest,
     RegisterRequest,
     TokenResponse,
 )
 from app.schemas.user import UserSummary
 from app.services.email import EmailSender
 
-# AUTH-5: the same answer whether or not the email has an account (docs/api.md).
-RESET_REQUESTED_MESSAGE = "If an account exists for this email, a reset link has been sent."
-
 # Which unique constraint means which field is taken (AUTH-1: 409 conflict).
 _REGISTER_CONFLICTS = {
-    "uq_organizations_slug": (
-        "organization_slug",
-        "This organization URL is already taken.",
-    ),
+    "uq_organizations_slug": ("organization_slug", "This organization URL is already taken."),
     "uq_users_email": ("email", "An account with this email already exists."),
 }
 
@@ -112,6 +115,58 @@ async def login(session: AsyncSession, data: LoginRequest) -> LoginResponse:
     return LoginResponse(**tokens.model_dump(), user=UserSummary.model_validate(user))
 
 
+async def refresh(session: AsyncSession, data: RefreshRequest) -> TokenResponse:
+    """Exchange a refresh token for new tokens; the old one is revoked (rotation, 2.2)."""
+    now = datetime.now(UTC)
+    settings = get_settings()
+    # Locked until commit/rollback: two refreshes with the same token run one
+    # after the other, so only one of them can rotate it.
+    token = await token_repository.get_refresh_token_for_update(
+        session, hash_token(data.refresh_token)
+    )
+    if token is None:
+        raise InvalidTokenError()
+
+    if token.revoked_at is not None:
+        if token.last_used_at is None:
+            # Ended by logout, password reset or deactivation, not by rotation:
+            # simply no longer valid. (Treating it as reuse would also log out
+            # the sessions the user started after a password reset.)
+            raise InvalidTokenError()
+        grace = timedelta(seconds=settings.refresh_reuse_grace_seconds)
+        if now - token.revoked_at < grace:
+            # Probably two tabs refreshing at once: the other one already has
+            # the new token. Nothing else is revoked.
+            raise TokenAlreadyRotatedError()
+        # A token that was already exchanged, used again later: treat it as
+        # stolen. Log out everywhere, and keep that even though the request fails.
+        await token_repository.revoke_all_refresh_tokens(session, token.user_id, now)
+        await session.commit()
+        raise TokenReusedError()
+
+    if token.expires_at <= now:
+        raise InvalidTokenError()
+    user = await user_repository.get_by_id(session, token.user_id)
+    if user is None or not user.is_active:
+        raise InvalidTokenError()
+
+    await token_repository.revoke_refresh_token(session, token.id, now, used=True)
+    tokens = await _issue_tokens(session, user, now)
+    await session.commit()
+    return tokens
+
+
+async def logout(session: AsyncSession, data: RefreshRequest) -> None:
+    """Revoke this session's refresh token. Unknown or already revoked: no error."""
+    await token_repository.revoke_refresh_token_by_hash(
+        session, hash_token(data.refresh_token), datetime.now(UTC)
+    )
+    await session.commit()
+
+
+RESET_REQUESTED_MESSAGE = "If an account exists for this email, a reset link has been sent."
+
+
 async def request_password_reset(
     session: AsyncSession, data: PasswordResetRequest, email_sender: EmailSender
 ) -> MessageResponse:
@@ -144,6 +199,25 @@ async def create_password_link(session: AsyncSession, user_id: int, now: datetim
         expires_at=now + settings.password_reset_token_ttl,
     )
     return f"{settings.frontend_base_url}/reset-password?{urlencode({'token': token})}"
+
+
+async def confirm_password_reset(session: AsyncSession, data: PasswordResetConfirm) -> None:
+    """Set the new password, use up the link, and log the user out everywhere."""
+    now = datetime.now(UTC)
+    # Hash first, so the token row isn't locked during the ~0.1 s of hashing.
+    new_hash = await hash_password(data.new_password)
+
+    token = await token_repository.get_reset_token_for_update(session, hash_token(data.token))
+    if token is None or token.used_at is not None or token.expires_at <= now:
+        raise InvalidTokenError()
+    user = await user_repository.get_by_id(session, token.user_id)
+    if user is None or not user.is_active:
+        raise InvalidTokenError()
+
+    await user_repository.set_password_hash(session, user.id, new_hash)
+    await token_repository.mark_reset_token_used(session, token.id, now)
+    await token_repository.revoke_all_refresh_tokens(session, user.id, now)
+    await session.commit()
 
 
 async def _issue_tokens(session: AsyncSession, user: User, now: datetime) -> TokenResponse:
