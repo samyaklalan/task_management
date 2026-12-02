@@ -9,6 +9,10 @@ This file is the only list of valid features (the database doesn't check them).
 
 from enum import StrEnum
 
+from app.models.role import (
+    ADMIN_ROLE_NAME as ADMIN_ROLE_NAME,
+)  # one definition; re-exported for existing imports
+
 
 class Feature(StrEnum):
     ORGANIZATION = "organization"
@@ -37,8 +41,6 @@ class Action(StrEnum):
 
 # Features that only the user's organization-wide role can grant (A-5, rule 1).
 ORG_FEATURES = {Feature.ORGANIZATION, Feature.USERS, Feature.ROLES}
-
-ADMIN_ROLE_NAME = "Admin"
 
 
 # is_org_scoped decides which permissions a project role is allowed to grant.

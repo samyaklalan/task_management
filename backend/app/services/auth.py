@@ -97,6 +97,9 @@ async def login(session: AsyncSession, data: LoginRequest) -> LoginResponse:
     the same time, so nobody can find out which emails have accounts."""
     now = datetime.now(UTC)
     user = await user_repository.get_by_email_with_password(session, data.email)
+    # End the read before the slow password check (~0.1 s), like register's
+    # hash-before-DB, so no transaction or pooled connection waits on it.
+    await session.commit()
 
     if user is None:
         await verify_dummy_password(data.password)  # same work as a real check

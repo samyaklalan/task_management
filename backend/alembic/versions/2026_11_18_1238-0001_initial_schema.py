@@ -13,7 +13,7 @@ Generated with ``alembic revision --autogenerate``, then edited by hand:
 
 Revision ID: 0001
 Revises:
-Create Date: KEEP-YOUR-GENERATED-LINE
+Create Date: 2026-11-18 12:38
 """
 
 from collections.abc import Sequence

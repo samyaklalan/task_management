@@ -80,7 +80,9 @@ async def set_password_hash(session: AsyncSession, user_id: int, password_hash: 
     One UPDATE, without loading the user; ``updated_at`` changes too.
     """
     await session.execute(
-        update(User).where(User.id == user_id).values(password_hash=password_hash)
+        update(User)
+        .where(User.id == user_id)
+        .values(password_hash=password_hash, updated_at=func.statement_timestamp())
     )
 
 
