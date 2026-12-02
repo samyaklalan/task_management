@@ -13,6 +13,7 @@ from app.db.session import get_session
 from app.main import create_app
 from app.models import Organization, Project, Role, Space, User
 from app.repositories import space as space_repository
+from app.schemas.space import MAX_SPACES_IN_ORDER
 from tests.api.project_helpers import REGISTER, bearer, member, new_project, outsider
 from tests.factories import make_project, make_space, make_task
 from tests.utils.query_counter import count_queries
@@ -82,7 +83,11 @@ async def test_new_spaces_go_to_the_end(
         "updated_at",
     }
     assert qa["position"] == 2
-    assert await sidebar(client, headers, web) == [("General", 0), ("Frontend", 1), ("QA", 2)]
+    assert await sidebar(client, headers, web) == [
+        ("General", 0),
+        ("Frontend", 1),
+        ("QA", 2),
+    ]
     fetched = await client.get(url(web, f"/{qa['id']}"), headers=headers)
     assert fetched.json() == qa
 
@@ -175,7 +180,10 @@ async def test_spaces_of_other_projects_are_not_found(
 
 
 async def test_spaces_cannot_be_deleted(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     general = await db_session.scalar(select(Space).where(Space.project_id == web.id))
 
@@ -186,7 +194,10 @@ async def test_spaces_cannot_be_deleted(
 
 
 async def test_space_permissions(
-    client: httpx.AsyncClient, db_session: AsyncSession, acme: Organization, web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
 ) -> None:
     general = await db_session.scalar(select(Space).where(Space.project_id == web.id))
     task_viewer = await member(db_session, acme, {"tasks": "view"}, web)
@@ -212,7 +223,10 @@ async def test_space_permissions(
 
 
 async def test_rename_space(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     space = await add(client, admin["headers"], web, "Frontend", description="UI")
     await make_task(db_session, project=web, space=await db_session.get(Space, space["id"]))
@@ -241,7 +255,11 @@ async def test_rename_space(
 
     assert renamed.status_code == 200
     body = renamed.json()
-    assert (body["name"], body["description"], body["task_count"]) == ("Web UI", "UI", 1)
+    assert (body["name"], body["description"], body["task_count"]) == (
+        "Web UI",
+        "UI",
+        1,
+    )
     assert body["updated_at"] > space["updated_at"]
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "stale_update"
@@ -255,7 +273,10 @@ async def test_rename_space(
 
 
 async def test_reorder_spaces(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     headers = admin["headers"]
     general_id = await db_session.scalar(select(Space.id).where(Space.project_id == web.id))
@@ -317,11 +338,17 @@ async def test_reorder_needs_every_space_exactly_once(
     for body in ({"space_ids": []}, {"space_ids": list(range(1, 502))}, {}):
         response = await client.put(url(web, "/order"), headers=admin["headers"], json=body)
         assert response.json()["error"]["code"] == "validation_error"
-    assert await sidebar(client, admin["headers"], web) == [("General", 0), ("Frontend", 1)]
+    assert await sidebar(client, admin["headers"], web) == [
+        ("General", 0),
+        ("Frontend", 1),
+    ]
 
 
 async def test_archived_project_spaces_are_read_only(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     space = await db_session.scalar(select(Space).where(Space.project_id == web.id))
     space_id, stamp = space.id, space.updated_at.isoformat()
@@ -460,3 +487,25 @@ async def test_create_waits_for_a_reorder_in_progress(
 
     assert responses[0].status_code == 201
     assert responses[0].json()["position"] == 8  # after the committed order
+
+
+async def test_create_stops_at_the_reorder_limit(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
+) -> None:
+    # "General" exists at position 0; fill the project up to the limit.
+    db_session.add_all(
+        [
+            Space(project_id=web.id, name=f"Space {n}", position=n)
+            for n in range(1, MAX_SPACES_IN_ORDER)
+        ]
+    )
+    await db_session.flush()
+
+    response = await client.post(url(web), headers=admin["headers"], json={"name": "One too many"})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "limit_reached"
+    assert response.json()["error"]["details"] == {"limit": MAX_SPACES_IN_ORDER}

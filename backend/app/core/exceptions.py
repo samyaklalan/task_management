@@ -150,6 +150,17 @@ class StaleUpdateError(AppError):
         super().__init__(details={"current": current} if current is not None else None)
 
 
+class LimitReachedError(AppError):
+    """A per-project cap is full, e.g. at most 500 spaces (they must fit in one reorder)."""
+
+    status_code = status.HTTP_409_CONFLICT
+    code = "limit_reached"
+    message = "This project has reached the maximum for this item."
+
+    def __init__(self, message: str | None = None, *, limit: int) -> None:
+        super().__init__(message, details={"limit": limit})
+
+
 class ProjectArchivedError(AppError):
     status_code = status.HTTP_409_CONFLICT
     code = "project_archived"

@@ -50,6 +50,14 @@ async def create(
     return space
 
 
+async def count_spaces(session: AsyncSession, project_id: int) -> int:
+    """How many spaces the project has. Call under lock_layout."""
+    count = await session.scalar(
+        select(func.count()).select_from(Space).where(Space.project_id == project_id)
+    )
+    return count or 0
+
+
 async def next_position(session: AsyncSession, project_id: int) -> int:
     """``max(position) + 1`` (0 for an empty project). Call under lock_layout."""
     highest = await session.scalar(

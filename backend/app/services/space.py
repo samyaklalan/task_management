@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import (
     ConflictError,
     InvalidReferenceError,
+    LimitReachedError,
     NotFoundError,
     StaleUpdateError,
 )
@@ -14,6 +15,7 @@ from app.models import Project, Space
 from app.repositories import space as space_repository
 from app.schemas.common import Page
 from app.schemas.space import (
+    MAX_SPACES_IN_ORDER,
     SPACES_PAGE_SIZE,
     CreateSpaceRequest,
     ReorderSpacesRequest,
@@ -50,6 +52,12 @@ async def create_space(
     """At the end of the sidebar: position = current max + 1, computed under a
     per-project lock so two simultaneous creates get different positions."""
     await space_repository.lock_layout(session, project.id)
+    # Reorder (SPC-5) takes at most MAX_SPACES_IN_ORDER ids, so never create more.
+    if await space_repository.count_spaces(session, project.id) >= MAX_SPACES_IN_ORDER:
+        raise LimitReachedError(
+            f"A project can have at most {MAX_SPACES_IN_ORDER} spaces.",
+            limit=MAX_SPACES_IN_ORDER,
+        )
     position = await space_repository.next_position(session, project.id)
     try:
         async with session.begin_nested():
