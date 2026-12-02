@@ -29,7 +29,6 @@ _STRONGER_MEMBER = "You can't remove a member whose role has permissions you don
 
 
 async def list_members(
-    # gettingprohject fform the dependency
     session: AsyncSession,
     project: Project,
     *,
