@@ -579,6 +579,7 @@ async def _lead(session: AsyncSession, acme: Organization, web: Project) -> tupl
                 feature="members",
                 create_perm=True,
                 edit_perm=True,
+                delete_perm=True,
             ),
             RolePermission(role_id=lead_role.id, feature="tasks", view_perm=True),
         ]
@@ -629,3 +630,65 @@ async def test_you_cannot_give_a_role_stronger_than_your_own(
         403,
         201,
     ]
+
+
+async def test_you_cannot_remove_yourself(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
+) -> None:
+    lead, headers = await _lead(db_session, acme, web)
+
+    response = await client.delete(url(web, lead.id), headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "self_lockout"
+
+
+async def test_you_cannot_remove_a_member_stronger_than_you(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
+) -> None:
+    _, headers = await _lead(db_session, acme, web)
+    stronger = await make_role(db_session, organization=acme, name="Owner")
+    db_session.add(RolePermission(role_id=stronger.id, feature="tasks", delete_perm=True))
+    same = await make_role(db_session, organization=acme, name="Reader")
+    db_session.add(RolePermission(role_id=same.id, feature="tasks", view_perm=True))
+    boss = await person(db_session, acme, "Boss", project_role=(web, stronger))
+    peer = await person(db_session, acme, "Peer", project_role=(web, same))
+
+    refused = await client.delete(url(web, boss.id), headers=headers)
+    allowed = await client.delete(url(web, peer.id), headers=headers)
+
+    assert [refused.status_code, allowed.status_code] == [403, 204]
+
+
+async def test_removing_the_project_role_keeps_tasks_and_teams_with_org_wide_access(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
+    web: Project,
+) -> None:
+    viewer = await make_role(db_session, organization=acme, name="Viewer")
+    lead = await make_role(db_session, organization=acme, name="Lead")
+    both = await person(db_session, acme, "Both", org_role=viewer, project_role=(web, lead))
+    task = await make_task(db_session, project=web, assignee_id=both.id)
+    team = await make_team(db_session, project=web)
+    db_session.add(TeamMember(team_id=team.id, user_id=both.id))
+    await db_session.flush()
+
+    response = await client.delete(url(web, both.id), headers=admin["headers"])
+
+    assert response.status_code == 204
+    assignee = await db_session.scalar(
+        select(Task.assignee_id).where(Task.id == task.id).execution_options(populate_existing=True)
+    )
+    teams = set(
+        await db_session.scalars(select(TeamMember.team_id).where(TeamMember.user_id == both.id))
+    )
+    assert assignee == both.id  # still has access through the org-wide role
+    assert teams == {team.id}

@@ -24,7 +24,7 @@ from app.utils.pagination import PageParams
 _UNKNOWN_ROLE = "This role doesn't exist in your organization."
 _UNKNOWN_USER = "This user doesn't exist in your organization or is deactivated."
 _STRONGER_ROLE = "You can't give a role with permissions you don't have yourself."
-
+_STRONGER_MEMBER = "You can't remove a member whose role has permissions you don't have."
 # ── MEM-1 list ────────────────────────────────────────────────────────────────
 
 
@@ -66,7 +66,7 @@ async def add_member(
     if user is None or not user.is_active:
         raise InvalidReferenceError("user_id", _UNKNOWN_USER)
     role = await _role(session, project.organization_id, data.role_id)
-    await _check_can_grant(session, role, caller_permissions)
+    await _check_can_grant(session, role.id, caller_permissions, _STRONGER_ROLE)
     try:
         # A savepoint: a refused insert undoes only itself, so the objects
         # already loaded in this session stay usable.
@@ -99,7 +99,7 @@ async def change_role(
     if user_id == caller_id:
         raise SelfLockoutError("You cannot change your own project role.")
     role = await _role(session, project.organization_id, data.role_id)
-    await _check_can_grant(session, role, caller_permissions)
+    await _check_can_grant(session, role.id, caller_permissions, _STRONGER_ROLE)
     user = await user_repository.get_in_organization(session, project.organization_id, user_id)
     if user is None:  # another organization's user can't have a role here
         raise NotFoundError("Member")
@@ -119,13 +119,30 @@ async def change_role(
 # ── MEM-4 remove ──────────────────────────────────────────────────────────────
 
 
-async def remove_member(session: AsyncSession, project: Project, user_id: int) -> None:
-    """Remove the project role and, in the same transaction (A-7), unassign the
-    user's tasks in this project and take them out of its teams."""
-    if not await member_repository.remove(session, project_id=project.id, user_id=user_id):
+async def remove_member(
+    session: AsyncSession,
+    project: Project,
+    user_id: int,
+    *,
+    caller_id: int,
+    caller_permissions: Permissions,
+) -> None:
+    """Remove the project role. If that ends the user's access to the project
+    (no org-wide role), also unassign their tasks here and take them out of its
+    teams, in the same transaction (A-7). With an org-wide role they keep
+    access, so their tasks and teams stay."""
+    if user_id == caller_id:
+        raise SelfLockoutError("You cannot remove yourself from the project.")
+    role_id = await member_repository.project_role_id_for_update(
+        session, project_id=project.id, user_id=user_id
+    )
+    if role_id is None:
         raise NotFoundError("Member")
-    await member_repository.unassign_tasks(session, project_id=project.id, user_id=user_id)
-    await member_repository.remove_from_teams(session, project_id=project.id, user_id=user_id)
+    await _check_can_grant(session, role_id, caller_permissions, _STRONGER_MEMBER)
+    await member_repository.remove(session, project_id=project.id, user_id=user_id)
+    if await role_repository.get_org_role(session, user_id) is None:  # access is gone
+        await member_repository.unassign_tasks(session, project_id=project.id, user_id=user_id)
+        await member_repository.remove_from_teams(session, project_id=project.id, user_id=user_id)
     await session.commit()
 
 
@@ -144,10 +161,12 @@ def _item(user: User, role: Role, *, project_scope: bool) -> MemberOut:
     )
 
 
-async def _check_can_grant(session: AsyncSession, role: Role, caller: Permissions) -> None:
+async def _check_can_grant(
+    session: AsyncSession, role_id: int, caller: Permissions, message: str
+) -> None:
     """No escalation: every project permission the role gives, the caller must
     have too. Org-wide permissions are skipped: a project role can't grant them."""
-    for row in await role_repository.permission_rows(session, role.id):
+    for row in await role_repository.permission_rows(session, role_id):
         feature = Feature(row.feature)
         for action in Action:
             if (
@@ -155,4 +174,4 @@ async def _check_can_grant(session: AsyncSession, role: Role, caller: Permission
                 and not is_org_scoped(feature, action)
                 and not caller.allows(feature, action)
             ):
-                raise PermissionDeniedError(_STRONGER_ROLE)
+                raise PermissionDeniedError(message)

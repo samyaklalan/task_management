@@ -106,5 +106,12 @@ async def remove_member(
     user_id: IdPath,
     session: SessionDep,
     project: Annotated[ProjectContext, require_project_permission(Feature.MEMBERS, Action.DELETE)],
+    user: CurrentUserDep,
 ) -> None:
-    await member_service.remove_member(session, project.project, user_id)
+    await member_service.remove_member(
+        session,
+        project.project,
+        user_id,
+        caller_id=user.id,
+        caller_permissions=project.permissions,
+    )
