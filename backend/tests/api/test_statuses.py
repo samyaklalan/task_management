@@ -13,6 +13,7 @@ from app.db.session import get_session
 from app.main import create_app
 from app.models import Organization, Project, Role, Task, TaskStatus, User
 from app.repositories import task_status as status_repository
+from app.schemas.task_status import MAX_STATUSES_IN_ORDER
 from tests.api.project_helpers import REGISTER, bearer, member, new_project, outsider
 from tests.factories import make_project, make_task, make_task_status
 from tests.utils.query_counter import count_queries
@@ -153,7 +154,11 @@ async def test_create_status_at_the_end(
     ],
 )
 async def test_invalid_status_body(
-    client: httpx.AsyncClient, admin: dict[str, Any], web: Project, changes: dict, field: str
+    client: httpx.AsyncClient,
+    admin: dict[str, Any],
+    web: Project,
+    changes: dict,
+    field: str,
 ) -> None:
     body = {"name": "Review", "color": "#A855F7", "category": "in_progress"} | changes
 
@@ -164,7 +169,10 @@ async def test_invalid_status_body(
 
 
 async def test_status_permissions(
-    client: httpx.AsyncClient, db_session: AsyncSession, acme: Organization, web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
 ) -> None:
     task_viewer = await member(db_session, acme, {"tasks": "view"}, web)
     status_viewer = await member(db_session, acme, {"task_statuses": "view"}, web)
@@ -189,7 +197,10 @@ async def test_status_permissions(
 
 
 async def test_update_status(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     doing = next(
         s for s in await board(client, admin["headers"], web) if s["name"] == "In Progress"
@@ -261,7 +272,10 @@ async def test_statuses_of_other_projects_are_not_found(
 
 
 async def test_reorder_statuses(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     headers = admin["headers"]
     before = {s["name"]: s for s in await board(client, headers, web)}
@@ -301,19 +315,28 @@ async def test_reorder_statuses(
 
 
 async def test_delete_unused_status(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     doing = (await ids(db_session, web))["In Progress"]
 
     response = await client.delete(url(web, f"/{doing}"), headers=admin["headers"])
 
     assert response.status_code == 204
-    assert [s["name"] for s in await board(client, admin["headers"], web)] == ["To Do", "Done"]
+    assert [s["name"] for s in await board(client, admin["headers"], web)] == [
+        "To Do",
+        "Done",
+    ]
     assert (await client.delete(url(web, f"/{doing}"), headers=admin["headers"])).status_code == 404
 
 
 async def test_status_in_use_needs_move_to(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     status_ids = await ids(db_session, web)
     todo, done = status_ids["To Do"], status_ids["Done"]
@@ -372,7 +395,10 @@ async def test_move_to_must_be_another_status_of_this_project(
 
 
 async def test_the_last_status_stays(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     status_ids = await ids(db_session, web)
     for name in ("To Do", "In Progress"):
@@ -387,7 +413,10 @@ async def test_the_last_status_stays(
 
 
 async def test_archived_project_statuses_are_read_only(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     status = await db_session.scalar(select(TaskStatus).where(TaskStatus.project_id == web.id))
     status_id, stamp = status.id, status.updated_at.isoformat()
@@ -397,7 +426,9 @@ async def test_archived_project_statuses_are_read_only(
 
     writes = [
         await client.post(
-            url(web), headers=headers, json={"name": "A", "color": "#000000", "category": "todo"}
+            url(web),
+            headers=headers,
+            json={"name": "A", "color": "#000000", "category": "todo"},
         ),
         await client.patch(
             url(web, f"/{status_id}"),
@@ -550,3 +581,35 @@ async def test_delete_waits_for_a_task_moving_into_the_status(
     assert responses[0].status_code == 409
     assert responses[0].json()["error"]["code"] == "status_in_use"
     assert responses[0].json()["error"]["details"] == {"task_count": 1}
+
+
+async def test_create_stops_at_the_reorder_limit(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
+) -> None:
+    existing = await status_repository.count_statuses(db_session, web.id)  # the defaults
+    db_session.add_all(
+        [
+            TaskStatus(
+                project_id=web.id,
+                name=f"Status {n}",
+                color="#64748b",
+                category="todo",
+                position=n,
+            )
+            for n in range(existing, MAX_STATUSES_IN_ORDER)
+        ]
+    )
+    await db_session.flush()
+
+    response = await client.post(
+        url(web),
+        headers=admin["headers"],
+        json={"name": "One too many", "color": "#64748b", "category": "todo"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "limit_reached"
+    assert response.json()["error"]["details"] == {"limit": MAX_STATUSES_IN_ORDER}

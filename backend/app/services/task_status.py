@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import (
     InvalidReferenceError,
     LastStatusError,
+    LimitReachedError,
     NotFoundError,
     StaleUpdateError,
     StatusInUseError,
@@ -12,6 +13,7 @@ from app.core.exceptions import (
 from app.models import Project, TaskStatus
 from app.repositories import task_status as status_repository
 from app.schemas.task_status import (
+    MAX_STATUSES_IN_ORDER,
     CreateStatusRequest,
     ReorderStatusesRequest,
     StatusList,
@@ -30,6 +32,15 @@ async def create_status(
 ) -> StatusOut:
     """At the end of the board (max position + 1, under the board lock)."""
     await status_repository.lock_board(session, project.id)
+    # Reorder (STS-4) takes at most MAX_STATUSES_IN_ORDER ids, so never create more.
+    if (
+        await status_repository.count_statuses(session, project.id)
+        >= MAX_STATUSES_IN_ORDER
+    ):
+        raise LimitReachedError(
+            f"A project can have at most {MAX_STATUSES_IN_ORDER} statuses.",
+            limit=MAX_STATUSES_IN_ORDER,
+        )
     position = await status_repository.next_position(session, project.id)
     task_status = await status_repository.create(
         session,
@@ -52,7 +63,9 @@ async def update_status(
     if task_status.updated_at != data.expected_updated_at:
         raise StaleUpdateError(current=await _current(session, task_status))
 
-    values = data.model_dump(mode="json", include=data.model_fields_set - {"expected_updated_at"})
+    values = data.model_dump(
+        mode="json", include=data.model_fields_set - {"expected_updated_at"}
+    )
     if values:
         updated = await status_repository.update_if_unchanged(
             session,
@@ -65,7 +78,9 @@ async def update_status(
             raise StaleUpdateError(current=await _current(session, current))
         task_status = updated
         await session.commit()
-    return _out(task_status, await status_repository.count_tasks(session, task_status.id))
+    return _out(
+        task_status, await status_repository.count_tasks(session, task_status.id)
+    )
 
 
 async def reorder_statuses(
