@@ -74,9 +74,7 @@ def tasks_url(project: Project, tail: str = "") -> str:
     return f"/projects/{project.public_id}/tasks{tail}"
 
 
-async def new_task(
-    client: httpx.AsyncClient, headers: dict, project: Project, **body: Any
-) -> dict:
+async def new_task(client: httpx.AsyncClient, headers: dict, project: Project, **body: Any) -> dict:
     response = await client.post(
         tasks_url(project), headers=headers, json={"title": "A task"} | body
     )

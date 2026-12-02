@@ -30,9 +30,6 @@ from app.services import project as project_service
 from app.utils.pagination import PageQuery
 from app.utils.search import SearchQuery
 
-router = APIRouter(prefix="/projects", tags=["projects"])
-
-
 # How the PRJ-2 filters flow (query parameters, not a JSON body):
 #
 #   GET /projects?status=on_hold&sort=name&order=asc

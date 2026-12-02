@@ -41,12 +41,8 @@ async def test_role_repository_operations_are_scoped_to_organization(
 
     await role_repository.delete_role(db_session, other_org.id, role.id)
 
-    assert (
-        await role_repository.count_assignments(db_session, other_org.id, role.id) == 0
-    )
-    assert (
-        await role_repository.count_assignments(db_session, role_org.id, role.id) == 1
-    )
+    assert await role_repository.count_assignments(db_session, other_org.id, role.id) == 0
+    assert await role_repository.count_assignments(db_session, role_org.id, role.id) == 1
 
     stored_role = await db_session.scalar(select(Role).where(Role.id == role.id))
     stored_permission = await db_session.scalar(
