@@ -179,8 +179,8 @@ A `page` beyond the last page returns an empty `items` array with correct metada
 
 **Project-route checks** (`/projects/{public_id}/...`) run in this order:
 
-1. Find the project within the caller's organization and load the caller's org-wide and project roles. If the project is missing, belongs to another organization, or the caller has no project visibility, return `404`.
-2. Check the requested action. If the caller can see the project but lacks permission, return `403`. For routes accepting alternative permissions, any one listed permission is sufficient (for example, `members.view` or `tasks.view`).
+1. `get_project_context` takes the URL's `public_id` and authenticated user (from the access token), finds the project within the caller's organization, and loads their org-wide and project roles and permissions. If the project is missing, belongs to another organization, or the caller has no project visibility, return `404`. Otherwise it returns `ProjectContext(project, permissions)`; `ProjectContext.project` gives the route and service the project ID and organization ID they need.
+2. `require_project_permission` or `require_any_project_permission` checks the requested action. If the caller can see the project but lacks permission, return `403`. For routes accepting alternative permissions, any one listed permission is sufficient (for example, `members.view` or `tasks.view`). Member routes use these guards.
 3. Reads are allowed in archived projects. Writes return `409 project_archived` unless the route explicitly allows them (such as unarchiving). A route accepting alternative permissions remains available in an archived project only if every alternative is read-only (`view`). The route receives the project and resolved permissions together, avoiding another lookup.
 
 ### 5.3 Default Admin role
@@ -910,7 +910,7 @@ Response `201`: one item as in MEM-1.
 | Auth | Required |
 | Permission | `members.edit` (project) |
 | Tables | user_roles, roles |
-| Errors | Common, `403`, `404` (no project role for this user), `409 project_archived`, `422 invalid_reference` |
+| Errors | Common, `403`, `404` (no project role for this user), `409 project_archived` or `self_lockout`, `422 invalid_reference` |
 
 Request:
 
@@ -919,6 +919,10 @@ Request:
 ```
 
 Response `200`: one item as in MEM-1.
+
+The caller is authenticated separately from the target user in the URL. Before the service runs, project context checks that the caller can see this organization's project (`404` otherwise), and the route guard requires `members.edit` (`403`) and rejects writes to archived projects (`409`). The request body accepts only `role_id`; invalid or unknown fields return `422`.
+
+The service blocks changing the caller's own project role (`409 self_lockout`). It verifies that the requested role belongs to the same organization and does not grant project-scoped permissions the caller lacks (`422 invalid_reference` for an unknown or cross-organization role; `403` for a stronger role). The target user must belong to the organization (`404` otherwise). The repository updates only the `user_roles` row matching both that `user_id` and this `project_id`; organization-wide assignments are untouched. No matching project role returns `404`. On success, the service commits and returns the user and new role as a project-scoped `MemberOut`.
 
 ### MEM-4 `DELETE /projects/{public_id}/members/{user_id}`
 
@@ -931,6 +935,18 @@ Response `200`: one item as in MEM-1.
 | Errors | Common, `403`, `404`, `409 project_archived` |
 
 Response: `204 No Content`.
+
+The service removes only the user's project-scoped role; an organization-wide role is not affected. If the user has no role in this project, the request returns `404`. On success, their tasks in this project are unassigned and their memberships in this project's teams are removed in the same transaction. The project context and permission guard run first: inaccessible projects return `404`, missing `members.delete` returns `403`, and writes to archived projects return `409 project_archived`.
+
+Team cleanup is limited to this project: one delete removes the user's `team_members` rows only for teams whose `project_id` matches. Their memberships in other projects are untouched.
+
+```sql
+DELETE FROM team_members
+WHERE user_id = :user_id
+  AND team_id IN (
+      SELECT id FROM teams WHERE project_id = :project_id
+  );
+```
 
 ---
 
