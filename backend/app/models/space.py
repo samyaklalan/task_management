@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -29,9 +30,11 @@ class Space(TimestampMixin, Base):
     __tablename__ = "spaces"
     __table_args__ = (
         # uq_spaces_project_id_name (S-6): no two spaces with the same name in a
-        # project. Its leftmost column is project_id, so it also serves "spaces of
-        # this project"; no separate project_id or position index (P-7).
+        # project.
         UniqueConstraint("project_id", "name"),
+        # ix_spaces_project_id_position: the sidebar order (ORDER BY position)
+        # and next_position's max(position) per project read it directly.
+        Index(None, "project_id", "position"),
         CheckConstraint("position >= 0", name="position_non_negative"),
     )
 

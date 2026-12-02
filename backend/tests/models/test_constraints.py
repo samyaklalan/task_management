@@ -81,7 +81,9 @@ async def test_organization_slug_is_unique(db_session: AsyncSession) -> None:
         await make_organization(db_session, slug="acme")
 
 
-async def test_email_is_unique_across_all_organizations(db_session: AsyncSession) -> None:
+async def test_email_is_unique_across_all_organizations(
+    db_session: AsyncSession,
+) -> None:
     # P-8: one email = one account in one organization, system-wide.
     await make_user(db_session, email="asha@example.com")
     with rejected("uq_users_email"):
@@ -94,7 +96,9 @@ async def test_project_public_id_is_unique(db_session: AsyncSession) -> None:
         await make_project(db_session, public_id="abcdef0123456789")
 
 
-async def test_task_prefix_is_unique_within_an_organization(db_session: AsyncSession) -> None:
+async def test_task_prefix_is_unique_within_an_organization(
+    db_session: AsyncSession,
+) -> None:
     organization = await make_organization(db_session)
     await make_project(db_session, organization=organization, task_prefix="WEB")
     with rejected("uq_projects_organization_id_task_prefix"):
@@ -117,7 +121,9 @@ async def test_space_name_is_unique_within_a_project(db_session: AsyncSession) -
         await make_space(db_session, project=project, name="Backend")
 
 
-async def test_same_space_name_is_allowed_in_another_project(db_session: AsyncSession) -> None:
+async def test_same_space_name_is_allowed_in_another_project(
+    db_session: AsyncSession,
+) -> None:
     await make_space(db_session, name="General")
     await make_space(db_session, name="General")  # each call makes a new project
 
@@ -131,7 +137,9 @@ async def test_task_number_is_unique_within_a_project(db_session: AsyncSession) 
         await make_task(db_session, project=project, number=7)
 
 
-async def test_one_permission_row_per_feature_per_role(db_session: AsyncSession) -> None:
+async def test_one_permission_row_per_feature_per_role(
+    db_session: AsyncSession,
+) -> None:
     role = await make_role(db_session)
     await add(db_session, RolePermission(role_id=role.id, feature="tasks"))
     with rejected("uq_role_permissions_role_id_feature"):
@@ -144,12 +152,15 @@ async def test_one_role_per_user_per_project(db_session: AsyncSession) -> None:
     role = await make_role(db_session)
     await add(db_session, UserRole(user_id=user.id, role_id=role.id, project_id=project.id))
     with rejected("uq_user_roles_user_id_project_id"):
-        await add(db_session, UserRole(user_id=user.id, role_id=role.id, project_id=project.id))
+        await add(
+            db_session,
+            UserRole(user_id=user.id, role_id=role.id, project_id=project.id),
+        )
 
 
-async def test_at_most_one_organization_wide_role_per_user(db_session: AsyncSession) -> None:
-    # NULLS NOT DISTINCT (P-6): two rows with project_id NULL count as duplicates.
-    # A plain UNIQUE would treat NULL != NULL and let both in.
+async def test_at_most_one_organization_wide_role_per_user(
+    db_session: AsyncSession,
+) -> None:
     user = await make_user(db_session)
     role = await make_role(db_session)
     await add(db_session, UserRole(user_id=user.id, role_id=role.id, project_id=None))
@@ -157,12 +168,17 @@ async def test_at_most_one_organization_wide_role_per_user(db_session: AsyncSess
         await add(db_session, UserRole(user_id=user.id, role_id=role.id, project_id=None))
 
 
-async def test_user_can_hold_roles_in_different_projects(db_session: AsyncSession) -> None:
+async def test_user_can_hold_roles_in_different_projects(
+    db_session: AsyncSession,
+) -> None:
     user = await make_user(db_session)
     role = await make_role(db_session)
     first, second = await make_project(db_session), await make_project(db_session)
     for project_id in (None, first.id, second.id):
-        await add(db_session, UserRole(user_id=user.id, role_id=role.id, project_id=project_id))
+        await add(
+            db_session,
+            UserRole(user_id=user.id, role_id=role.id, project_id=project_id),
+        )
 
     assert await count(db_session, UserRole, UserRole.user_id == user.id) == 3
 
@@ -184,13 +200,19 @@ async def test_user_is_in_a_team_only_once(db_session: AsyncSession) -> None:
     ],
 )
 async def test_token_hash_is_unique(
-    db_session: AsyncSession, model: type[RefreshToken | PasswordResetToken], constraint: str
+    db_session: AsyncSession,
+    model: type[RefreshToken | PasswordResetToken],
+    constraint: str,
 ) -> None:
     user = await make_user(db_session)
-    await add(db_session, model(user_id=user.id, token_hash=TOKEN_HASH, expires_at=in_one_hour()))
+    await add(
+        db_session,
+        model(user_id=user.id, token_hash=TOKEN_HASH, expires_at=in_one_hour()),
+    )
     with rejected(constraint):
         await add(
-            db_session, model(user_id=user.id, token_hash=TOKEN_HASH, expires_at=in_one_hour())
+            db_session,
+            model(user_id=user.id, token_hash=TOKEN_HASH, expires_at=in_one_hour()),
         )
 
 
@@ -228,7 +250,11 @@ def _case_id(value: Any) -> str:
         (make_project, {"task_prefix": "W"}, "ck_projects_task_prefix_format"),
         (make_project, {"task_prefix": "1WEB"}, "ck_projects_task_prefix_format"),
         (make_project, {"task_prefix": "WEB-1"}, "ck_projects_task_prefix_format"),
-        (make_project, {"next_task_number": 0}, "ck_projects_next_task_number_positive"),
+        (
+            make_project,
+            {"next_task_number": 0},
+            "ck_projects_next_task_number_positive",
+        ),
         (
             make_project,
             {"start_date": TODAY, "end_date": YESTERDAY},
@@ -245,7 +271,11 @@ def _case_id(value: Any) -> str:
         # tasks
         (make_task, {"priority": "critical"}, "ck_tasks_priority"),
         (make_task, {"number": 0}, "ck_tasks_number_positive"),
-        (make_task, {"start_date": TODAY, "end_date": YESTERDAY}, "ck_tasks_date_range"),
+        (
+            make_task,
+            {"start_date": TODAY, "end_date": YESTERDAY},
+            "ck_tasks_date_range",
+        ),
     ],
     ids=_case_id,
 )
@@ -256,7 +286,9 @@ async def test_check_constraint_rejects_invalid_value(
         await factory(db_session, **values)
 
 
-async def test_check_constraints_accept_the_boundary_values(db_session: AsyncSession) -> None:
+async def test_check_constraints_accept_the_boundary_values(
+    db_session: AsyncSession,
+) -> None:
     """The other side of the CHECK tests: valid edge cases must NOT be rejected."""
     await make_organization(db_session, slug="a")
     await make_organization(db_session, slug="acme-corp-2")
@@ -278,7 +310,9 @@ async def test_check_constraints_accept_the_boundary_values(db_session: AsyncSes
 # --------------------------------------------------------------------------
 
 
-async def test_organization_with_members_cannot_be_deleted(db_session: AsyncSession) -> None:
+async def test_organization_with_members_cannot_be_deleted(
+    db_session: AsyncSession,
+) -> None:
     user = await make_user(db_session)
     with rejected("fk_users_organization_id_organizations"):
         await db_session.execute(
@@ -328,7 +362,9 @@ async def test_role_still_assigned_cannot_be_deleted(db_session: AsyncSession) -
         await db_session.execute(delete(Role).where(Role.id == role.id))
 
 
-async def test_deleting_the_assignee_unassigns_the_task(db_session: AsyncSession) -> None:
+async def test_deleting_the_assignee_unassigns_the_task(
+    db_session: AsyncSession,
+) -> None:
     assignee = await make_user(db_session)
     task = await make_task(db_session, assignee_id=assignee.id)
 
@@ -345,7 +381,8 @@ async def test_deleting_a_user_removes_their_tokens_memberships_and_roles(
     team = await make_team(db_session)
     role = await make_role(db_session)
     await add(
-        db_session, RefreshToken(user_id=user.id, token_hash=TOKEN_HASH, expires_at=in_one_hour())
+        db_session,
+        RefreshToken(user_id=user.id, token_hash=TOKEN_HASH, expires_at=in_one_hour()),
     )
     await add(
         db_session,
@@ -363,7 +400,9 @@ async def test_deleting_a_user_removes_their_tokens_memberships_and_roles(
     assert await count(db_session, Role, Role.id == role.id) == 1
 
 
-async def test_deleting_a_team_removes_its_memberships_only(db_session: AsyncSession) -> None:
+async def test_deleting_a_team_removes_its_memberships_only(
+    db_session: AsyncSession,
+) -> None:
     team = await make_team(db_session)
     user = await make_user(db_session)
     await add(db_session, TeamMember(team_id=team.id, user_id=user.id))
@@ -374,7 +413,9 @@ async def test_deleting_a_team_removes_its_memberships_only(db_session: AsyncSes
     assert await count(db_session, User, User.id == user.id) == 1
 
 
-async def test_deleting_a_role_removes_its_permissions(db_session: AsyncSession) -> None:
+async def test_deleting_a_role_removes_its_permissions(
+    db_session: AsyncSession,
+) -> None:
     role = await make_role(db_session)
     await add(db_session, RolePermission(role_id=role.id, feature="tasks", view_perm=True))
 
@@ -391,12 +432,15 @@ async def test_deleting_a_task_removes_its_comments(db_session: AsyncSession) ->
     assert await count(db_session, TaskComment, TaskComment.task_id == comment.task_id) == 0
 
 
-async def test_deleting_a_project_removes_everything_inside_it(db_session: AsyncSession) -> None:
+async def test_deleting_a_project_removes_everything_inside_it(
+    db_session: AsyncSession,
+) -> None:
     """A hard project delete (not offered by the API, which only archives) must
     succeed in one statement, although tasks.status_id and tasks.space_id block
     deleting a status or space that tasks still use: the cascade removes the
     tasks too. (Which action those two keys use, NO ACTION rather than RESTRICT,
-    is checked separately in test_every_foreign_key_has_the_documented_on_delete_rule.)"""
+    is checked separately in test_every_foreign_key_has_the_documented_on_delete_rule.)
+    """
     project = await make_project(db_session)
     space = await make_space(db_session, project=project)
     status = await make_task_status(db_session, project=project)
@@ -471,3 +515,12 @@ async def test_every_foreign_key_has_the_documented_on_delete_rule(
     actual = {name: action for name, action in rows}
 
     assert actual == EXPECTED_ON_DELETE
+
+
+async def test_spaces_have_a_project_position_index(db_session: AsyncSession) -> None:
+    definition = await db_session.scalar(
+        text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_spaces_project_id_position'")
+    )
+
+    assert definition is not None
+    assert '(project_id, "position")' in definition or "(project_id, position)" in definition
