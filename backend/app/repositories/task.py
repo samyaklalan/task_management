@@ -175,11 +175,13 @@ async def list_tasks(
         statement = statement.where(Task.priority.in_(priorities))
 
     column = _SORT_COLUMNS[sort]
+    column = _SORT_COLUMNS[sort]
     if order == "desc":
-        # The number breaks ties: unique per project, so pages never overlap.
-        statement = statement.order_by(column.desc().nulls_last(), Task.number.desc())
+        sort_column = column.desc().nulls_last() if sort == "end_date" else column.desc()
+        statement = statement.order_by(sort_column, Task.number.desc())
     else:
-        statement = statement.order_by(column.asc().nulls_last(), Task.number.asc())
+        sort_column = column.asc().nulls_last() if sort == "end_date" else column.asc()
+        statement = statement.order_by(sort_column, Task.number.asc())
     return await paginate(session, statement, page)
 
 
