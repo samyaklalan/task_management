@@ -19,9 +19,13 @@ async def create(session: AsyncSession, *, organization_id: int, name: str) -> R
     return role
 
 
-async def add_permissions(session: AsyncSession, role_id: int, rows: list[dict]) -> None:
+async def add_permissions(
+    session: AsyncSession, role_id: int, rows: list[dict]
+) -> None:
     """Insert permission rows (``{"feature": ..., "view_perm": ..., ...}``) in one statement."""
-    await session.execute(insert(RolePermission), [row | {"role_id": role_id} for row in rows])
+    await session.execute(
+        insert(RolePermission), [row | {"role_id": role_id} for row in rows]
+    )
 
 
 async def assign_org_role(session: AsyncSession, *, user_id: int, role_id: int) -> None:
@@ -59,7 +63,9 @@ async def set_org_role(session: AsyncSession, *, user_id: int, role_id: int) -> 
     the NULLS NOT DISTINCT unique constraint, so two simultaneous requests can
     never leave the user with two org-wide roles.
     """
-    statement = pg_insert(UserRole).values(user_id=user_id, role_id=role_id, project_id=None)
+    statement = pg_insert(UserRole).values(
+        user_id=user_id, role_id=role_id, project_id=None
+    )
     await session.execute(
         statement.on_conflict_do_update(
             constraint="uq_user_roles_user_id_project_id",
@@ -71,7 +77,9 @@ async def set_org_role(session: AsyncSession, *, user_id: int, role_id: int) -> 
 async def remove_org_role(session: AsyncSession, user_id: int) -> None:
     """Remove the user's org-wide role (USR-7); their project roles stay."""
     await session.execute(
-        delete(UserRole).where(UserRole.user_id == user_id, UserRole.project_id.is_(None))
+        delete(UserRole).where(
+            UserRole.user_id == user_id, UserRole.project_id.is_(None)
+        )
     )
 
 
@@ -87,7 +95,9 @@ _assigned_count = (
 )
 
 
-async def list_with_details(session: AsyncSession, organization_id: int) -> list[tuple[Role, int]]:
+async def list_with_details(
+    session: AsyncSession, organization_id: int
+) -> list[tuple[Role, int]]:
     """All roles of the organization, each with its permission rows and how
     many users hold it. Two queries in total, however many roles there are
     (roles + counts, then all their permission rows)."""
@@ -116,7 +126,12 @@ async def get_with_details(
 
 
 async def update_if_unchanged(
-    session: AsyncSession, role_id: int, *, expected_updated_at: datetime, values: dict[str, Any]
+    session: AsyncSession,
+    organization_id: int,
+    role_id: int,
+    *,
+    expected_updated_at: datetime,
+    values: dict[str, Any]
 ) -> bool:
     """Optimistic update of the role row. ``updated_at`` always moves on, also
     when only the permissions change, so the next editor sees a new version.
@@ -124,20 +139,38 @@ async def update_if_unchanged(
     the other. False: someone else saved first."""
     result = await session.execute(
         update(Role)
-        .where(Role.id == role_id, Role.updated_at == expected_updated_at)
+        .where(
+            Role.id == role_id,
+            Role.updated_at == expected_updated_at,
+            Role.organization_id == organization_id,
+        )
         .values(**values, updated_at=func.statement_timestamp())
     )
     return result.rowcount == 1
 
 
-async def replace_permissions(session: AsyncSession, role_id: int, rows: list[dict]) -> None:
+async def replace_permissions(
+    session: AsyncSession, organization_id: int, role_id: int, rows: list[dict]
+) -> bool:
     """Set the given features' switches, inserting missing rows (ROLE-3).
 
     An upsert (``ON CONFLICT ... DO UPDATE``), not "delete all, insert again":
     PostgreSQL checks the INSERT before the DELETE takes effect, so a plain
     replace in one statement would hit the unique constraint (found in B14).
     """
-    statement = pg_insert(RolePermission).values([row | {"role_id": role_id} for row in rows])
+    role = await session.scalar(
+        select(Role)
+        .where(
+            Role.id == role_id,
+            Role.organization_id == organization_id,
+        )
+        .with_for_update()
+    )
+    if role is None:
+        return False  # Don't run the permissions upsert
+    statement = pg_insert(RolePermission).values(
+        [row | {"role_id": role_id} for row in rows]
+    )
     await session.execute(
         statement.on_conflict_do_update(
             constraint="uq_role_permissions_role_id_feature",
@@ -147,15 +180,28 @@ async def replace_permissions(session: AsyncSession, role_id: int, rows: list[di
             },
         )
     )
+    return True
 
 
-async def count_assignments(session: AsyncSession, role_id: int) -> int:
+async def count_assignments(
+    session: AsyncSession, organization_id: int, role_id: int
+) -> int:
     return await session.scalar(
-        select(func.count()).select_from(UserRole).where(UserRole.role_id == role_id)
+        select(func.count())
+        .select_from(UserRole)
+        .join(Role, UserRole.role_id == Role.id)
+        .where(
+            UserRole.role_id == role_id,
+            Role.organization_id == organization_id,
+        )
     )
 
 
-async def delete_role(session: AsyncSession, role_id: int) -> None:
+async def delete_role(
+    session: AsyncSession, organization_id: int, role_id: int
+) -> None:
     """Delete the role; its permission rows go with it (CASCADE). Raises
     IntegrityError (fk_user_roles_role_id_roles) while anyone holds it."""
-    await session.execute(delete(Role).where(Role.id == role_id))
+    await session.execute(
+        delete(Role).where(Role.id == role_id, Role.organization_id == organization_id)
+    )

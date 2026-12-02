@@ -22,9 +22,12 @@ This document is the contract between the backend and the frontend. The Pydantic
 | Timestamps | ISO 8601 in UTC with `Z`, e.g. `"2026-11-16T07:30:00.123456Z"` (`TIMESTAMPTZ`, P-1) |
 | Dates | `YYYY-MM-DD`, e.g. `"2026-12-01"` |
 | Partial updates | `PATCH` changes only the fields sent. Sending `null` clears a nullable field; leaving a field out keeps it unchanged. |
+| Request-body fields | Unknown fields are rejected with `422 validation_error`; they are not silently ignored. |
 | Status codes | `200` read/update, `201` created, `204` deleted or no content, `4xx` client error (section 3) |
 | Identifiers in URLs | Projects use `public_id` (random, not guessable). Tasks use their per-project `number`. Teams, spaces, statuses, comments, roles and users use their numeric `id`. Every lookup is scoped by organization, project and permission, so changing a number in the URL never reveals another tenant's data. |
 | Hidden fields | Never returned anywhere: `password_hash`, `token_hash`, internal `projects.id`, `next_task_number` |
+
+Nested reference objects are intentionally minimal: a `RoleRef` is `{ "id": 3, "name": "Manager" }`, identifying the role but not including its permissions. A `UserRef` includes only the user's `id` and `name`, not their email; emails are exposed through USR-3 to callers with `users.view`.
 
 ---
 

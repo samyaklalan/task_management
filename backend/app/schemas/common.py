@@ -39,10 +39,6 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# Yes. extra="forbid" means the client cannot send
-#  extra fields. Any field the schema doesn't declare causes a 422 error.
-
-
 class RoleRef(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -50,11 +46,6 @@ class RoleRef(BaseModel):
     name: str
 
 
-# RoleRef = {"id": 3, "name": "Manager"}
-
-
-# It tells you which role a user has (id and name only), not what the role can do.
-# It keeps API responses small and gives every role the same shape.
 class UserRef(BaseModel):
     """A user as other items show them (member lists, assignees): id and name
     only. Emails are only listed by USR-3, for callers with ``users.view``."""
