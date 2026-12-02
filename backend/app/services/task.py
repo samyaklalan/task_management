@@ -62,6 +62,12 @@ async def list_tasks(
 ) -> Page[TaskListItem]:
     if unassigned and assignee_id is not None:
         raise FieldValidationError("unassigned", "Use either assignee_id or unassigned=true.")
+    # A space or status of another project (or none at all) is a bad reference,
+    # not "no tasks": 422 invalid_reference, like create (TSK-1).
+    if space_id is not None:
+        await _space(session, project, space_id)
+    if status_id is not None:
+        await _status(session, project, status_id)
     tasks, pagination = await task_repository.list_tasks(
         session,
         project_id=project.id,
@@ -163,8 +169,11 @@ async def update_task(
         await _status(session, project, values["status_id"])
     if "space_id" in values:
         await _space(session, project, values["space_id"])
-    if values.get("assignee_id") is not None:
-        await _check_assignee(session, project, values["assignee_id"])
+    # Only a new assignee is checked: the form sends the current one back
+    # unchanged, and a removal since our read bumped updated_at (stale above).
+    assignee_id = values.get("assignee_id")
+    if assignee_id is not None and assignee_id != task.assignee_id:
+        await _check_assignee(session, project, assignee_id)
     _check_dates(task, values)
 
     if values:

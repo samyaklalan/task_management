@@ -81,7 +81,10 @@ async def listed(client: httpx.AsyncClient, headers: dict, project: Project, que
 
 
 async def test_create_with_defaults(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     project_before = (
         await client.get(f"/projects/{web.public_id}", headers=admin["headers"])
@@ -90,7 +93,11 @@ async def test_create_with_defaults(
     first = await new_task(client, admin["headers"], web, title="  Fix login redirect ")
     second = await new_task(client, admin["headers"], web)
 
-    assert (first["number"], first["key"], first["title"]) == (1, "WEB-1", "Fix login redirect")
+    assert (first["number"], first["key"], first["title"]) == (
+        1,
+        "WEB-1",
+        "Fix login redirect",
+    )
     assert (second["number"], second["key"]) == (2, "WEB-2")
     assert first["priority"] == "medium"
     assert first["status"] == {
@@ -99,7 +106,10 @@ async def test_create_with_defaults(
         "color": "#64748B",
         "category": "todo",
     }
-    assert first["space"] == {"id": await general_space(db_session, web), "name": "General"}
+    assert first["space"] == {
+        "id": await general_space(db_session, web),
+        "name": "General",
+    }
     assert first["assignee"] is None and first["description"] is None
     assert first["created_by"]["name"] == "Asha Rao"
     assert first["comment_count"] == 0
@@ -152,7 +162,10 @@ async def test_create_with_every_field(
 
 
 async def test_default_status_and_space_follow_the_spec(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     ids = await status_ids(db_session, web)
     # No todo-category status left: the first status by position is used.
@@ -234,7 +247,11 @@ async def test_create_with_invalid_references(
     ],
 )
 async def test_invalid_create_body(
-    client: httpx.AsyncClient, admin: dict[str, Any], web: Project, changes: dict, field: str
+    client: httpx.AsyncClient,
+    admin: dict[str, Any],
+    web: Project,
+    changes: dict,
+    field: str,
 ) -> None:
     response = await client.post(
         tasks_url(web), headers=admin["headers"], json={"title": "A"} | changes
@@ -350,7 +367,12 @@ async def backlog(
         end_date="2026-12-01",
     )
     await new_task(
-        client, headers, web, title="Release 1.0", status_id=ids["Done"], assignee_id=ravi
+        client,
+        headers,
+        web,
+        title="Release 1.0",
+        status_id=ids["Done"],
+        assignee_id=ravi,
     )
     await new_task(client, headers, web, title="50%_off banner", priority="high")
     return {"ravi": ravi, "meera": meera, "frontend": frontend, "ids": ids}
@@ -364,7 +386,13 @@ async def test_list_shape_and_default_order(
     body = response.json()
     # Default: newest first. One test transaction gives all rows the same
     # created_at, so the number (the tie-breaker) decides.
-    assert [t["key"] for t in body["items"]] == ["WEB-5", "WEB-4", "WEB-3", "WEB-2", "WEB-1"]
+    assert [t["key"] for t in body["items"]] == [
+        "WEB-5",
+        "WEB-4",
+        "WEB-3",
+        "WEB-2",
+        "WEB-1",
+    ]
     assert "description" not in body["items"][0]
     assert set(body["items"][0]) == {
         "number", "key", "title", "priority", "space", "status", "assignee",
@@ -382,7 +410,11 @@ async def test_list_filters(
         "WEB-2",
     ]
     assert await listed(client, headers, web, f"?status_id={ids['Done']}") == ["WEB-4"]
-    assert await listed(client, headers, web, "?category=todo") == ["WEB-5", "WEB-2", "WEB-1"]
+    assert await listed(client, headers, web, "?category=todo") == [
+        "WEB-5",
+        "WEB-2",
+        "WEB-1",
+    ]
     assert await listed(client, headers, web, f"?assignee_id={backlog['ravi']}") == [
         "WEB-4",
         "WEB-1",
@@ -396,7 +428,29 @@ async def test_list_filters(
     assert await listed(client, headers, web, f"?category=todo&assignee_id={backlog['ravi']}") == [
         "WEB-1"
     ]
-    assert await listed(client, headers, web, "?space_id=999999999") == []
+
+
+async def test_list_filter_by_a_foreign_space_or_status_is_invalid(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
+    web: Project,
+) -> None:
+    other = await make_project(db_session, organization=acme)
+    foreign_space = (await make_space(db_session, project=other)).id
+    foreign_status = (await make_task_status(db_session, project=other)).id
+
+    for query, field in (
+        (f"?space_id={foreign_space}", "space_id"),
+        ("?space_id=999999999", "space_id"),
+        (f"?status_id={foreign_status}", "status_id"),
+        ("?status_id=999999999", "status_id"),
+    ):
+        response = await client.get(tasks_url(web, query), headers=admin["headers"])
+        assert response.status_code == 422, query
+        assert response.json()["error"]["code"] == "invalid_reference"
+        assert response.json()["error"]["details"][0]["field"] == field
 
 
 async def test_list_search_by_title_or_key(
@@ -436,7 +490,10 @@ async def test_list_sorting(
         "WEB-3",
         "WEB-1",
     ]
-    assert (await listed(client, headers, web, "?sort=end_date"))[:2] == ["WEB-1", "WEB-3"]
+    assert (await listed(client, headers, web, "?sort=end_date"))[:2] == [
+        "WEB-1",
+        "WEB-3",
+    ]
     # Case-insensitive: "50%_off…" < "Fix login…" < "Login page…" < "Release…" < "Write…"
     assert await listed(client, headers, web, "?sort=title&order=asc") == [
         "WEB-5",
@@ -464,10 +521,16 @@ async def test_list_paging_and_invalid_parameters(
     assert [t["key"] for t in page_2.json()["items"]] == ["WEB-3", "WEB-4"]
     assert page_2.json()["pagination"]["total_pages"] == 3
 
-    for query in ("?priority=critical", "?category=blocked", "?sort=assignee", "?space_id=0"):
+    for query in (
+        "?priority=critical",
+        "?category=blocked",
+        "?sort=assignee",
+        "?space_id=0",
+    ):
         assert (await client.get(tasks_url(web, query), headers=headers)).status_code == 422, query
     both = await client.get(
-        tasks_url(web, f"?unassigned=true&assignee_id={backlog['ravi']}"), headers=headers
+        tasks_url(web, f"?unassigned=true&assignee_id={backlog['ravi']}"),
+        headers=headers,
     )
     assert both.status_code == 422
     assert both.json()["error"]["details"][0]["field"] == "unassigned"
@@ -504,7 +567,12 @@ async def test_save_edit_form(
     ravi = await project_user(db_session, acme, web, "Ravi")
     doing = (await status_ids(db_session, web))["In Progress"]
     task = await new_task(
-        client, admin["headers"], web, description="Old", assignee_id=ravi, end_date="2026-12-10"
+        client,
+        admin["headers"],
+        web,
+        description="Old",
+        assignee_id=ravi,
+        end_date="2026-12-10",
     )
 
     response = await client.patch(
@@ -612,11 +680,43 @@ async def test_edit_checks_references_and_stored_dates(
     assert cleared.status_code == 200
 
 
+async def test_edit_does_not_recheck_an_unchanged_assignee(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
+    web: Project,
+) -> None:
+    ravi = await project_user(db_session, acme, web, "Ravi")
+    task = await new_task(client, admin["headers"], web, assignee_id=ravi)
+    # Ravi loses access without the unassign (as if the check ran): the form
+    # still sends him back unchanged, and that must not block the save.
+    await db_session.execute(delete(UserRole).where(UserRole.user_id == ravi))
+    await db_session.flush()
+
+    response = await client.patch(
+        tasks_url(web, "/1"),
+        headers=admin["headers"],
+        json={
+            "title": "Renamed",
+            "assignee_id": ravi,
+            "expected_updated_at": task["updated_at"],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["title"] == "Renamed"
+    assert response.json()["assignee"]["id"] == ravi
+
+
 # ── TSK-8 delete ──────────────────────────────────────────────────────────────
 
 
 async def test_delete_task_and_number_is_not_reused(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     await new_task(client, admin["headers"], web)
     await new_task(client, admin["headers"], web)
@@ -672,7 +772,10 @@ async def test_task_permissions(
 
 
 async def test_archived_project_tasks_are_read_only(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    web: Project,
 ) -> None:
     task = await new_task(client, admin["headers"], web)
     await db_session.execute(update(Project).where(Project.id == web.id).values(status="archived"))
@@ -779,7 +882,8 @@ async def test_member_removal_unassigns_a_task_being_created(
     async def remove_ravi() -> None:
         responses.append(
             await real_client.delete(
-                f"/projects/{race['public_id']}/members/{race['ravi']}", headers=race["headers"]
+                f"/projects/{race['public_id']}/members/{race['ravi']}",
+                headers=race["headers"],
             )
         )
 
