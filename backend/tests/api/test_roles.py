@@ -69,14 +69,24 @@ async def test_list_shows_the_admin_role_with_all_ten_features(
 
     assert response.status_code == 200
     [role] = response.json()["items"]
-    assert set(role) == {"id", "name", "assigned_count", "permissions", "created_at", "updated_at"}
+    assert set(role) == {
+        "id",
+        "name",
+        "assigned_count",
+        "permissions",
+        "created_at",
+        "updated_at",
+    }
     assert (role["name"], role["assigned_count"]) == ("Admin", 1)
     assert [item["feature"] for item in role["permissions"]] == ALL_FEATURES
     assert all(flags == ON for flags in by_feature(role).values())
 
 
 async def test_list_counts_holders_and_fills_missing_features(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], acme: Organization
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
 ) -> None:
     # A role stored with only one permission row (e.g. made before a feature existed).
     sparse = await make_role(db_session, organization=acme, name="developer")
@@ -90,7 +100,10 @@ async def test_list_counts_holders_and_fills_missing_features(
 
     items = (await client.get("/roles", headers=admin["headers"])).json()["items"]
 
-    assert [item["name"] for item in items] == ["Admin", "developer"]  # case-insensitive order
+    assert [item["name"] for item in items] == [
+        "Admin",
+        "developer",
+    ]  # case-insensitive order
     developer = items[1]
     assert developer["assigned_count"] == 2  # project roles count too
     flags = by_feature(developer)
@@ -140,7 +153,12 @@ async def test_create_a_role(
     assert (role["name"], role["assigned_count"]) == ("Developer", 0)
     flags = by_feature(role)
     assert flags["projects"] == OFF | {"view": True}
-    assert flags["tasks"] == {"view": True, "create": True, "edit": True, "delete": False}
+    assert flags["tasks"] == {
+        "view": True,
+        "create": True,
+        "edit": True,
+        "delete": False,
+    }
     assert flags["users"] == OFF
     stored = await db_session.scalar(
         select(func.count()).select_from(RolePermission).where(RolePermission.role_id == role["id"])
@@ -149,9 +167,22 @@ async def test_create_a_role(
     assert role in (await client.get("/roles", headers=admin["headers"])).json()["items"]
 
 
-async def test_a_role_without_permissions(
+async def test_custom_role_cannot_be_created_with_roles_edit(
     client: httpx.AsyncClient, admin: dict[str, Any]
 ) -> None:
+    response = await client.post(
+        "/roles",
+        headers=admin["headers"],
+        json={
+            "name": "Custom Editor",
+            "permissions": [{"feature": "roles", "edit": True}],
+        },
+    )
+
+    assert response.status_code == 403
+
+
+async def test_a_role_without_permissions(client: httpx.AsyncClient, admin: dict[str, Any]) -> None:
     role = await create(client, admin, name="Guest")
 
     assert all(flags == OFF for flags in by_feature(role).values())
@@ -160,20 +191,36 @@ async def test_a_role_without_permissions(
 @pytest.mark.parametrize(
     ("body", "fragment"),
     [
-        ({"name": "X", "permissions": [{"feature": "billing", "view": True}]}, "feature"),
+        (
+            {"name": "X", "permissions": [{"feature": "billing", "view": True}]},
+            "feature",
+        ),
         (
             {
                 "name": "X",
-                "permissions": [{"feature": "tasks"}, {"feature": "tasks", "edit": True}],
+                "permissions": [
+                    {"feature": "tasks"},
+                    {"feature": "tasks", "edit": True},
+                ],
             },
             "only once",
         ),
-        ({"name": "X", "permissions": [{"feature": "tasks", "approve": True}]}, "approve"),
+        (
+            {"name": "X", "permissions": [{"feature": "tasks", "approve": True}]},
+            "approve",
+        ),
         ({"name": "   "}, "name"),
         ({"name": "x" * 51}, "name"),
         ({"permissions": []}, "name"),
     ],
-    ids=["unknown-feature", "duplicate-feature", "unknown-action", "blank", "too-long", "no-name"],
+    ids=[
+        "unknown-feature",
+        "duplicate-feature",
+        "unknown-action",
+        "blank",
+        "too-long",
+        "no-name",
+    ],
 )
 async def test_invalid_role_body(
     client: httpx.AsyncClient, admin: dict[str, Any], body: dict, fragment: str
@@ -196,6 +243,41 @@ async def test_create_needs_roles_create(
 
     assert (await client.get("/roles", headers=headers)).status_code == 200
     assert (await client.post("/roles", headers=headers, json={"name": "X"})).status_code == 403
+
+
+async def test_non_admin_with_role_permissions_cannot_create_or_update_roles(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
+) -> None:
+    target = await create(client, admin, name="Target")
+    editor = await make_user(db_session, organization=acme)
+    editor_role = await make_role(db_session, organization=acme, name="Role Editor")
+
+    db_session.add_all(
+        [
+            RolePermission(
+                role_id=editor_role.id,
+                feature="roles",
+                create_perm=True,
+                edit_perm=True,
+            ),
+            UserRole(user_id=editor.id, role_id=editor_role.id),
+        ]
+    )
+    await db_session.flush()
+    headers = bearer(create_access_token(editor.id, acme.id))
+
+    created = await client.post("/roles", headers=headers, json={"name": "Another"})
+    updated = await client.patch(
+        f"/roles/{target['id']}",
+        headers=headers,
+        json={"name": "Changed", "expected_updated_at": target["updated_at"]},
+    )
+
+    assert created.status_code == 403
+    assert updated.status_code == 403
 
 
 # ── ROLE-3 PATCH /roles/{id} ──────────────────────────────────────────────────
@@ -230,6 +312,23 @@ async def test_permissions_are_replaced_completely(
     assert updated["updated_at"] > role["updated_at"]
 
 
+async def test_custom_role_cannot_be_updated_to_grant_roles_edit(
+    client: httpx.AsyncClient, admin: dict[str, Any]
+) -> None:
+    role = await create(client, admin, name="Custom Editor")
+
+    response = await client.patch(
+        f"/roles/{role['id']}",
+        headers=admin["headers"],
+        json={
+            "permissions": [{"feature": "roles", "edit": True}],
+            "expected_updated_at": role["updated_at"],
+        },
+    )
+
+    assert response.status_code == 403
+
+
 async def test_rename_keeps_the_permissions(
     client: httpx.AsyncClient, admin: dict[str, Any]
 ) -> None:
@@ -246,7 +345,10 @@ async def test_rename_keeps_the_permissions(
 
 
 async def test_permission_change_takes_effect_on_the_next_request(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], acme: Organization
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
 ) -> None:
     role = await create(client, admin, name="HR", permissions=[{"feature": "users", "view": True}])
     ravi = await make_user(db_session, organization=acme)
@@ -264,9 +366,7 @@ async def test_permission_change_takes_effect_on_the_next_request(
     assert (await client.get("/users", headers=ravi_headers)).status_code == 403
 
 
-async def test_stale_role_edit_is_refused(
-    client: httpx.AsyncClient, admin: dict[str, Any]
-) -> None:
+async def test_stale_role_edit_is_refused(client: httpx.AsyncClient, admin: dict[str, Any]) -> None:
     role = await create(client, admin, name="Dev")
     first = await client.patch(
         f"/roles/{role['id']}",
@@ -301,10 +401,23 @@ async def test_you_cannot_remove_roles_edit_from_your_own_role(
         response = await client.patch(
             f"/roles/{admin_role['id']}",
             headers=admin["headers"],
-            json={"permissions": permissions, "expected_updated_at": admin_role["updated_at"]},
+            json={
+                "permissions": permissions,
+                "expected_updated_at": admin_role["updated_at"],
+            },
         )
         assert response.status_code == 409
         assert response.json()["error"]["code"] == "self_lockout"
+
+    rename = await client.patch(
+        f"/roles/{admin_role['id']}",
+        headers=admin["headers"],
+        json={
+            "name": "Owner",
+            "expected_updated_at": admin_role["updated_at"],
+        },
+    )
+    assert rename.status_code == 403
 
     # Other changes to your own role are fine, as long as roles.edit stays.
     keep = [{"feature": "roles", **ON}, {"feature": "users", "view": True}]
@@ -312,12 +425,11 @@ async def test_you_cannot_remove_roles_edit_from_your_own_role(
         f"/roles/{admin_role['id']}",
         headers=admin["headers"],
         json={
-            "name": "Owner",
             "permissions": keep,
             "expected_updated_at": admin_role["updated_at"],
         },
     )
-    assert ok.status_code == 200 and ok.json()["name"] == "Owner"
+    assert ok.status_code == 200 and ok.json()["name"] == "Admin"
 
 
 async def test_unknown_or_foreign_role_is_not_found(
@@ -373,7 +485,10 @@ async def test_delete_an_unused_role(
 
 
 async def test_a_role_in_use_cannot_be_deleted(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], acme: Organization
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
 ) -> None:
     role = await create(client, admin, name="Developer")
     project = await make_project(db_session, organization=acme)
@@ -392,7 +507,10 @@ async def test_a_role_in_use_cannot_be_deleted(
 
 
 async def test_delete_needs_roles_delete(
-    client: httpx.AsyncClient, db_session: AsyncSession, admin: dict[str, Any], acme: Organization
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    admin: dict[str, Any],
+    acme: Organization,
 ) -> None:
     role = await create(client, admin, name="Temp")
     editor = await make_user(db_session, organization=acme)

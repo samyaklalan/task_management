@@ -6,6 +6,7 @@ from app.api.deps import (
     CurrentUserDep,
     OrgPermissionsDep,
     SessionDep,
+    require_org_admin,
     require_org_permission,
 )
 from app.core.permissions import Action, Feature
@@ -35,7 +36,10 @@ async def list_roles(session: SessionDep, user: CurrentUserDep) -> RoleListRespo
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Create a role with its permissions (ROLE-2)",
-    dependencies=[require_org_permission(Feature.ROLES, Action.CREATE)],
+    dependencies=[
+        require_org_admin(),
+        require_org_permission(Feature.ROLES, Action.CREATE),
+    ],
     responses={403: {"model": ErrorResponse}},
 )
 async def create_role(
@@ -47,7 +51,10 @@ async def create_role(
 @router.patch(
     "/{role_id}",
     summary="Rename a role and/or replace its permissions (ROLE-3)",
-    dependencies=[require_org_permission(Feature.ROLES, Action.EDIT)],
+    dependencies=[
+        require_org_admin(),
+        require_org_permission(Feature.ROLES, Action.EDIT),
+    ],
     responses={
         403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},

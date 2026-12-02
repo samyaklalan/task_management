@@ -9,6 +9,7 @@ from app.api.deps import (
     EmailSenderDep,
     OrgPermissionsDep,
     SessionDep,
+    require_org_admin,
     require_org_permission,
 )
 from app.core.permissions import Action, Feature
@@ -84,7 +85,10 @@ async def list_users(
     },
 )
 async def create_user(
-    body: CreateUserRequest, session: SessionDep, user: CurrentUserDep, email_sender: EmailSenderDep
+    body: CreateUserRequest,
+    session: SessionDep,
+    user: CurrentUserDep,
+    email_sender: EmailSenderDep,
 ) -> UserOut:
     return await user_service.create_user(session, user.organization_id, body, email_sender)
 
@@ -108,7 +112,10 @@ async def update_user(
 @router.put(
     "/{user_id}/org-role",
     summary="Give or replace a user's organization-wide role (USR-6)",
-    dependencies=[require_org_permission(Feature.ROLES, Action.EDIT)],
+    dependencies=[
+        require_org_admin(),
+        require_org_permission(Feature.ROLES, Action.EDIT),
+    ],
     responses={
         403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
@@ -126,7 +133,10 @@ async def set_org_role(
     "/{user_id}/org-role",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove a user's organization-wide role; project roles stay (USR-7)",
-    dependencies=[require_org_permission(Feature.ROLES, Action.EDIT)],
+    dependencies=[
+        require_org_admin(),
+        require_org_permission(Feature.ROLES, Action.EDIT),
+    ],
     responses={
         403: {"model": ErrorResponse},
         404: {"model": ErrorResponse},

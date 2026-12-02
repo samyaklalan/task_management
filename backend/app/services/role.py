@@ -5,11 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import (
     NotFoundError,
+    PermissionDeniedError,
     RoleInUseError,
     SelfLockoutError,
     StaleUpdateError,
 )
-from app.core.permissions import Action, Feature
+from app.core.permissions import ADMIN_ROLE_NAME, Action, Feature
 from app.models import Role
 from app.repositories import role as role_repository
 from app.schemas.role import (
@@ -75,10 +76,16 @@ async def list_roles(session: AsyncSession, organization_id: int) -> RoleListRes
 #    -> RoleListResponse(items=[...]) is sent as {"items": [...]}
 
 
+def _grants_roles_edit(permissions: list[FeaturePermissions]) -> bool:
+    return any(item.feature is Feature.ROLES and item.edit for item in permissions)
+
+
 async def create_role(
     session: AsyncSession, organization_id: int, data: CreateRoleRequest
 ) -> RoleOut:
     """The role and a row for each of the ten features, in one transaction."""
+    if data.name.casefold() == ADMIN_ROLE_NAME.casefold() or _grants_roles_edit(data.permissions):
+        raise PermissionDeniedError()
     role = await role_repository.create(session, organization_id=organization_id, name=data.name)
     await role_repository.add_permissions(session, role.id, _all_ten(data.permissions))
     await session.commit()
@@ -168,8 +175,23 @@ async def update_role(
     caller_permissions: Permissions,
 ) -> RoleOut:
     """Rename and/or replace the permissions, only if nobody else saved in between."""
-    await _get(session, organization_id, role_id)  # 404 if not in this organization
+    current_role = await _get(session, organization_id, role_id)
+    is_admin_role = current_role.name == ADMIN_ROLE_NAME
 
+    if data.name is not None:
+        if is_admin_role and data.name != ADMIN_ROLE_NAME:
+            raise PermissionDeniedError()
+        if not is_admin_role and data.name.casefold() == ADMIN_ROLE_NAME.casefold():
+            raise PermissionDeniedError()
+
+    if data.permissions is not None:
+        grants_roles_edit = _grants_roles_edit(data.permissions)
+
+        if not is_admin_role and grants_roles_edit:
+            raise PermissionDeniedError()
+
+        if is_admin_role and not grants_roles_edit:
+            raise SelfLockoutError("The Admin role must retain 'roles.edit'.")
     holds_this_role = (
         caller_permissions.org_role is not None and caller_permissions.org_role.id == role_id
     )
@@ -283,7 +305,9 @@ async def update_role(
 async def delete_role(session: AsyncSession, organization_id: int, role_id: int) -> None:
     """Delete a role nobody holds. The database refuses while it's assigned
     (fk_user_roles_role_id_roles), so a role assigned a moment ago is safe too."""
-    await _get(session, organization_id, role_id)
+    role = await _get(session, organization_id, role_id)
+    if role.name == ADMIN_ROLE_NAME:
+        raise PermissionDeniedError()
     try:
         # A savepoint: if the delete fails, only it is undone, and the count
         # below still runs in the same transaction.
