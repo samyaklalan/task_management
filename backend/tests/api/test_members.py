@@ -10,9 +10,19 @@ import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.core.security import create_access_token
 from app.db.session import get_session
 from app.main import create_app
-from app.models import Organization, Project, Role, Task, TeamMember, User, UserRole
+from app.models import (
+    Organization,
+    Project,
+    Role,
+    RolePermission,
+    Task,
+    TeamMember,
+    User,
+    UserRole,
+)
 from tests.api.project_helpers import REGISTER, bearer, member, new_project, outsider
 from tests.factories import (
     make_organization,
@@ -171,7 +181,10 @@ async def test_list_query_count_is_constant(
 
 
 async def test_list_needs_members_view_or_tasks_view(
-    client: httpx.AsyncClient, db_session: AsyncSession, acme: Organization, web: Project
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
 ) -> None:
     task_editor = await member(db_session, acme, {"tasks": "view,edit"}, web)
     member_viewer = await member(db_session, acme, {"members": "view"}, web)
@@ -228,7 +241,9 @@ async def test_org_wide_user_can_also_get_a_project_role(
     assert ("Meera", "Viewer", "organization") in await listed(client, admin["headers"], web)
 
     response = await client.post(
-        url(web), headers=admin["headers"], json={"user_id": meera.id, "role_id": lead.id}
+        url(web),
+        headers=admin["headers"],
+        json={"user_id": meera.id, "role_id": lead.id},
     )
 
     assert response.status_code == 201
@@ -351,7 +366,9 @@ async def test_change_role_only_for_project_members(
     assert ("Org Wide", role.name, "organization") in await listed(client, admin["headers"], web)
 
     bad_role = await client.patch(
-        url(web, member_user.id), headers=admin["headers"], json={"role_id": foreign_role.id}
+        url(web, member_user.id),
+        headers=admin["headers"],
+        json={"role_id": foreign_role.id},
     )
     assert bad_role.status_code == 422
     assert bad_role.json()["error"]["details"][0]["field"] == "role_id"
@@ -547,3 +564,68 @@ async def test_two_simultaneous_adds_one_wins(
             select(func.count()).select_from(UserRole).where(UserRole.user_id == ravi.id)
         )
     assert rows == 1  # never two roles in one project
+
+
+# ── Review: no self-changes, no stronger roles ────────────────────────────────
+
+
+async def _lead(session: AsyncSession, acme: Organization, web: Project) -> tuple[User, dict]:
+    """A project member who may add members and change roles, and view tasks."""
+    lead_role = await make_role(session, organization=acme, name="Lead")
+    session.add_all(
+        [
+            RolePermission(
+                role_id=lead_role.id,
+                feature="members",
+                create_perm=True,
+                edit_perm=True,
+            ),
+            RolePermission(role_id=lead_role.id, feature="tasks", view_perm=True),
+        ]
+    )
+    lead = await person(session, acme, "Lead", project_role=(web, lead_role))
+    return lead, bearer(create_access_token(lead.id, acme.id))
+
+
+async def test_you_cannot_change_your_own_project_role(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
+) -> None:
+    lead, headers = await _lead(db_session, acme, web)
+    weaker = await make_role(db_session, organization=acme, name="Viewer")
+
+    response = await client.patch(url(web, lead.id), headers=headers, json={"role_id": weaker.id})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "self_lockout"
+
+
+async def test_you_cannot_give_a_role_stronger_than_your_own(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    acme: Organization,
+    web: Project,
+) -> None:
+    _, headers = await _lead(db_session, acme, web)
+    stronger = await make_role(db_session, organization=acme, name="Owner")
+    db_session.add(RolePermission(role_id=stronger.id, feature="tasks", delete_perm=True))
+    same = await make_role(db_session, organization=acme, name="Reader")
+    db_session.add(RolePermission(role_id=same.id, feature="tasks", view_perm=True))
+    ravi = await person(db_session, acme, "Ravi")
+    priya = await person(db_session, acme, "Priya", project_role=(web, same))
+
+    added = await client.post(
+        url(web), headers=headers, json={"user_id": ravi.id, "role_id": stronger.id}
+    )
+    changed = await client.patch(url(web, priya.id), headers=headers, json={"role_id": stronger.id})
+    allowed = await client.post(
+        url(web), headers=headers, json={"user_id": ravi.id, "role_id": same.id}
+    )
+
+    assert [added.status_code, changed.status_code, allowed.status_code] == [
+        403,
+        403,
+        201,
+    ]

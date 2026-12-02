@@ -7,30 +7,21 @@ from fastapi import APIRouter
 from fastapi import status as http_status
 
 from app.api.deps import (
+    CurrentUserDep,
     ProjectContext,
     SessionDep,
     require_any_project_permission,
     require_project_permission,
-    # can you see project does ur role allow meber.create
-    # istt a change in archived projects
 )
+
+# can you see project does ur role allow meber.create
+# istt a change in archived projects
 from app.core.permissions import Action, Feature
 from app.schemas.common import ErrorResponse, IdPath, Page
 from app.schemas.member import AddMemberRequest, ChangeMemberRoleRequest, MemberOut
 from app.services import member as member_service
 from app.utils.pagination import PageQuery
 from app.utils.search import SearchQuery
-
-# What get_project_context (app/api/deps.py) does, in short:
-# 1. Takes public_id from the URL and the logged-in user.
-# 2. Finds the project in YOUR organization -> not found = 404.
-# 3. load_permissions loads your org-level role + your role in this project.
-# 4. can_see_project: you need EITHER role -> neither = 404.
-# 5. Returns ProjectContext(project, permissions) to the route.
-# In one line: "Is this project in my organization, and do I have an org-level or
-# project role? If yes, give me the project and my permissions; if not, 404."
-# Every member route below uses it through require_project_permission /
-# require_any_project_permission (which then add 403 / 409).
 
 router = APIRouter(prefix="/projects/{public_id}/members", tags=["members"])
 
@@ -72,8 +63,15 @@ async def add_member(
     body: AddMemberRequest,
     session: SessionDep,
     project: Annotated[ProjectContext, require_project_permission(Feature.MEMBERS, Action.CREATE)],
+    user: CurrentUserDep,
 ) -> MemberOut:
-    return await member_service.add_member(session, project.project, body)
+    return await member_service.add_member(
+        session,
+        project.project,
+        body,
+        caller_id=user.id,
+        caller_permissions=project.permissions,
+    )
 
 
 @router.patch(
@@ -86,8 +84,16 @@ async def change_member_role(
     body: ChangeMemberRoleRequest,
     session: SessionDep,
     project: Annotated[ProjectContext, require_project_permission(Feature.MEMBERS, Action.EDIT)],
+    user: CurrentUserDep,
 ) -> MemberOut:
-    return await member_service.change_role(session, project.project, user_id, body)
+    return await member_service.change_role(
+        session,
+        project.project,
+        user_id,
+        body,
+        caller_id=user.id,
+        caller_permissions=project.permissions,
+    )
 
 
 @router.delete(

@@ -19,13 +19,9 @@ async def create(session: AsyncSession, *, organization_id: int, name: str) -> R
     return role
 
 
-async def add_permissions(
-    session: AsyncSession, role_id: int, rows: list[dict]
-) -> None:
+async def add_permissions(session: AsyncSession, role_id: int, rows: list[dict]) -> None:
     """Insert permission rows (``{"feature": ..., "view_perm": ..., ...}``) in one statement."""
-    await session.execute(
-        insert(RolePermission), [row | {"role_id": role_id} for row in rows]
-    )
+    await session.execute(insert(RolePermission), [row | {"role_id": role_id} for row in rows])
 
 
 async def assign_org_role(session: AsyncSession, *, user_id: int, role_id: int) -> None:
@@ -63,9 +59,7 @@ async def set_org_role(session: AsyncSession, *, user_id: int, role_id: int) -> 
     the NULLS NOT DISTINCT unique constraint, so two simultaneous requests can
     never leave the user with two org-wide roles.
     """
-    statement = pg_insert(UserRole).values(
-        user_id=user_id, role_id=role_id, project_id=None
-    )
+    statement = pg_insert(UserRole).values(user_id=user_id, role_id=role_id, project_id=None)
     await session.execute(
         statement.on_conflict_do_update(
             constraint="uq_user_roles_user_id_project_id",
@@ -77,9 +71,7 @@ async def set_org_role(session: AsyncSession, *, user_id: int, role_id: int) -> 
 async def remove_org_role(session: AsyncSession, user_id: int) -> None:
     """Remove the user's org-wide role (USR-7); their project roles stay."""
     await session.execute(
-        delete(UserRole).where(
-            UserRole.user_id == user_id, UserRole.project_id.is_(None)
-        )
+        delete(UserRole).where(UserRole.user_id == user_id, UserRole.project_id.is_(None))
     )
 
 
@@ -95,9 +87,7 @@ _assigned_count = (
 )
 
 
-async def list_with_details(
-    session: AsyncSession, organization_id: int
-) -> list[tuple[Role, int]]:
+async def list_with_details(session: AsyncSession, organization_id: int) -> list[tuple[Role, int]]:
     """All roles of the organization, each with its permission rows and how
     many users hold it. Two queries in total, however many roles there are
     (roles + counts, then all their permission rows)."""
@@ -131,7 +121,7 @@ async def update_if_unchanged(
     role_id: int,
     *,
     expected_updated_at: datetime,
-    values: dict[str, Any]
+    values: dict[str, Any],
 ) -> bool:
     """Optimistic update of the role row. ``updated_at`` always moves on, also
     when only the permissions change, so the next editor sees a new version.
@@ -168,9 +158,7 @@ async def replace_permissions(
     )
     if role is None:
         return False  # Don't run the permissions upsert
-    statement = pg_insert(RolePermission).values(
-        [row | {"role_id": role_id} for row in rows]
-    )
+    statement = pg_insert(RolePermission).values([row | {"role_id": role_id} for row in rows])
     await session.execute(
         statement.on_conflict_do_update(
             constraint="uq_role_permissions_role_id_feature",
@@ -183,9 +171,7 @@ async def replace_permissions(
     return True
 
 
-async def count_assignments(
-    session: AsyncSession, organization_id: int, role_id: int
-) -> int:
+async def count_assignments(session: AsyncSession, organization_id: int, role_id: int) -> int:
     return await session.scalar(
         select(func.count())
         .select_from(UserRole)
@@ -197,11 +183,16 @@ async def count_assignments(
     )
 
 
-async def delete_role(
-    session: AsyncSession, organization_id: int, role_id: int
-) -> None:
+async def delete_role(session: AsyncSession, organization_id: int, role_id: int) -> None:
     """Delete the role; its permission rows go with it (CASCADE). Raises
     IntegrityError (fk_user_roles_role_id_roles) while anyone holds it."""
     await session.execute(
         delete(Role).where(Role.id == role_id, Role.organization_id == organization_id)
+    )
+
+
+async def permission_rows(session: AsyncSession, role_id: int) -> list[RolePermission]:
+    """The role's permission rows (one per feature)."""
+    return list(
+        await session.scalars(select(RolePermission).where(RolePermission.role_id == role_id))
     )

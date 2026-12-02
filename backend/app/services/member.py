@@ -3,7 +3,14 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AlreadyMemberError, InvalidReferenceError, NotFoundError
+from app.core.exceptions import (
+    AlreadyMemberError,
+    InvalidReferenceError,
+    NotFoundError,
+    PermissionDeniedError,
+    SelfLockoutError,
+)
+from app.core.permissions import Action, Feature, is_org_scoped
 from app.db.errors import constraint_name
 from app.models import Project, Role, User
 from app.repositories import member as member_repository
@@ -11,20 +18,14 @@ from app.repositories import role as role_repository
 from app.repositories import user as user_repository
 from app.schemas.common import Page, RoleRef, UserRef
 from app.schemas.member import AddMemberRequest, ChangeMemberRoleRequest, MemberOut
+from app.services.authorization import Permissions
 from app.utils.pagination import PageParams
 
 _UNKNOWN_ROLE = "This role doesn't exist in your organization."
 _UNKNOWN_USER = "This user doesn't exist in your organization or is deactivated."
-
+_STRONGER_ROLE = "You can't give a role with permissions you don't have yourself."
 
 # ── MEM-1 list ────────────────────────────────────────────────────────────────
-
-# get_context checks does project belong tonyiu and ur iole
-#  is allowed tosee it or not nad then load all the permiisons
-# you having and return prohect objct based
-# likeget_curent use token and return the logged in
-# user here it take and return project
-# so we can get org and id of project
 
 
 async def list_members(
@@ -51,13 +52,21 @@ async def list_members(
 # ── MEM-2 add ─────────────────────────────────────────────────────────────────
 
 
-async def add_member(session: AsyncSession, project: Project, data: AddMemberRequest) -> MemberOut:
+async def add_member(
+    session: AsyncSession,
+    project: Project,
+    data: AddMemberRequest,
+    *,
+    caller_id: int,
+    caller_permissions: Permissions,
+) -> MemberOut:
+    if data.user_id == caller_id:
+        raise SelfLockoutError("You cannot give yourself a project role.")
     user = await user_repository.get_in_organization(session, project.organization_id, data.user_id)
-    # user exist and its in same organization
     if user is None or not user.is_active:
         raise InvalidReferenceError("user_id", _UNKNOWN_USER)
     role = await _role(session, project.organization_id, data.role_id)
-    # roleexist and its in same orgnization
+    await _check_can_grant(session, role, caller_permissions)
     try:
         # A savepoint: a refused insert undoes only itself, so the objects
         # already loaded in this session stay usable.
@@ -78,10 +87,19 @@ async def add_member(session: AsyncSession, project: Project, data: AddMemberReq
 
 
 async def change_role(
-    session: AsyncSession, project: Project, user_id: int, data: ChangeMemberRoleRequest
+    session: AsyncSession,
+    project: Project,
+    user_id: int,
+    data: ChangeMemberRoleRequest,
+    *,
+    caller_id: int,
+    caller_permissions: Permissions,
 ) -> MemberOut:
     """Only the project role can be changed here; org-wide roles are USR-6's."""
+    if user_id == caller_id:
+        raise SelfLockoutError("You cannot change your own project role.")
     role = await _role(session, project.organization_id, data.role_id)
+    await _check_can_grant(session, role, caller_permissions)
     user = await user_repository.get_in_organization(session, project.organization_id, user_id)
     if user is None:  # another organization's user can't have a role here
         raise NotFoundError("Member")
@@ -111,45 +129,6 @@ async def remove_member(session: AsyncSession, project: Project, user_id: int) -
     await session.commit()
 
 
-# MEM-4 remove member: everything, start to end (in my words, corrected)
-# =====================================================================
-# Request: DELETE /projects/{public_id}/members/{user_id}   (no body)
-# Removes a user's PROJECT role; also unassigns their tasks here and takes them
-# out of this project's teams. 204 No Content on success (returns nothing).
-#
-# 1. DEPENDENCIES (run before the route):
-#    - user_id: IdPath -> from the URL path; a bad id -> 422
-#    - session: SessionDep -> the DB connection
-#    - project: Annotated[ProjectContext, require_project_permission(MEMBERS, DELETE)]
-#        get_project_context: caller can see the project            -> else 404
-#        guard: caller's role has members.delete                    -> else 403
-#        guard: it's a write, so not allowed in an archived project -> else 409
-#    - summary / responses (403, 404, 409 project_archived) document the errors;
-#      the error body carries code / message / details.
-#
-# 2. SERVICE remove_member(session, project.project, user_id), ONE transaction (A-7):
-#    a) member_repository.remove(project_id=project.id, user_id=user_id)
-#         DELETE FROM user_roles
-#         WHERE user_id = :user_id AND project_id = :project_id
-#         RETURNING id
-#       -> return removed is not None: a row deleted -> True, nothing -> False
-#       False -> 404 "Member" (no role in this project)
-#       Only the PROJECT row is deleted; an org-wide role (project_id NULL) is never
-#       touched here, so a user with only an org-wide role gets 404.
-#    b) member_repository.unassign_tasks(project_id, user_id)
-#       -> their tasks in THIS project become unassigned (bulk UPDATE, so it sets
-#          updated_at itself, rule 8)
-#    c) member_repository.remove_from_teams(project_id, user_id)
-#       -> they leave every team of THIS project (one DELETE)
-#    d) session.commit() -> a, b, c saved TOGETHER, or none of them
-#
-# 3. RESPONSE: 204, empty body.
-#
-# Unlike MEM-2 / MEM-3, no get_in_organization call here, so this route is NOT
-# affected by the missing get_in_organization functions.
-# ── Shared ────────────────────────────────────────────────────────────────────
-
-
 async def _role(session: AsyncSession, organization_id: int, role_id: int) -> Role:
     role = await role_repository.get_in_organization(session, organization_id, role_id)
     if role is None:  # unknown, or another organization's role: same answer
@@ -163,3 +142,17 @@ def _item(user: User, role: Role, *, project_scope: bool) -> MemberOut:
         role=RoleRef(id=role.id, name=role.name),
         scope="project" if project_scope else "organization",
     )
+
+
+async def _check_can_grant(session: AsyncSession, role: Role, caller: Permissions) -> None:
+    """No escalation: every project permission the role gives, the caller must
+    have too. Org-wide permissions are skipped: a project role can't grant them."""
+    for row in await role_repository.permission_rows(session, role.id):
+        feature = Feature(row.feature)
+        for action in Action:
+            if (
+                getattr(row, action.column)
+                and not is_org_scoped(feature, action)
+                and not caller.allows(feature, action)
+            ):
+                raise PermissionDeniedError(_STRONGER_ROLE)
