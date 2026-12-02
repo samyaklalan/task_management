@@ -104,6 +104,8 @@ Every error has the same shape:
 | 422 | `invalid_reference` | A referenced id is not usable here (status or space from another project, assignee without project access, role from another organization) |
 | 500 | `internal_error` | Unexpected server error; details only in logs |
 
+**Shared schemas:** `ErrorResponse` is the common error body above. `Page[T]` wraps items and pagination metadata (section 4.1). `SortOrder` accepts `asc` or `desc`; request bodies inherit `RequestModel`, which rejects unknown fields; and `RoleRef` is the compact `{ "id": 3, "name": "Manager" }` role reference used in responses.
+
 **404 before 403.** If a user has no role at all on a project, every request under that project answers `404 not_found`, never `403`. Otherwise anyone could discover which project ids exist by probing URLs. `403` is used only when the user can view the project but lacks a specific action permission, for example a viewer trying to delete a task.
 
 ---
@@ -883,6 +885,8 @@ Response `200` (paginated):
 ```
 
 Emails aren't included. Pickers only need names, and emails are listed only for users with `users.view` (USR-3). Inactive users are excluded.
+
+All member endpoints use the same response shape: `user` and `role` are compact `{ "id", "name" }` references, and `scope` is `project` for access from a role in this project or `organization` for access from an org-wide role. MEM-2 takes `user_id` and `role_id` in its body to create a project assignment; MEM-3 takes the target `user_id` from the path and only the new `role_id` in its body. Both request models use shared ID validation and reject unknown fields with `422`.
 
 ### MEM-2 `POST /projects/{public_id}/members`
 
