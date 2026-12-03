@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.db.session import get_session
 from app.main import create_app
 from app.models import Organization, Project, Role, Task, User
+from app.repositories import task as task_repository
+from app.schemas.task import ChangeStatusRequest
+from app.services import task as task_service
 from tests.api.project_helpers import (
     REGISTER,
     bearer,
@@ -244,22 +247,19 @@ async def test_without_expected_updated_at_the_last_write_wins(
 
 async def test_same_value_changes_nothing(
     client: httpx.AsyncClient,
-    engine: AsyncEngine,
     db_session: AsyncSession,
     admin: dict[str, Any],
     web: Project,
     task: dict,
 ) -> None:
-    """Dropping a card back on its own column writes nothing, so nobody's open
-    edit form becomes stale."""
+    """Dropping a card back on its own column writes nothing (the UPDATE's
+    IS DISTINCT FROM matches no row), so nobody's open edit form becomes stale."""
     todo = (await status_ids(db_session, web))["To Do"]
 
-    with count_queries(engine) as queries:
-        response = await act(client, admin["headers"], web, "status", status_id=todo)
+    response = await act(client, admin["headers"], web, "status", status_id=todo)
 
     assert response.status_code == 200
     assert response.json()["updated_at"] == task["updated_at"]
-    assert not any(q.lstrip().upper().startswith("UPDATE TASKS") for q in queries.statements)
     edit = await client.patch(
         tasks_url(web, "/1"),
         headers=admin["headers"],
@@ -273,6 +273,27 @@ async def test_same_value_changes_nothing(
     ):
         same = await act(client, admin["headers"], web, action, **body)
         assert same.json()["updated_at"] == edit.json()["updated_at"], action
+
+
+async def test_the_no_op_is_decided_on_the_current_row(
+    db_session: AsyncSession, web: Project, task: dict
+) -> None:
+    """Our read says "To Do", but someone moved the card to "In Progress" since
+    then: moving it to "To Do" must still be written, not skipped as a no-op."""
+    statuses = await status_ids(db_session, web)
+    ours = await task_repository.get(db_session, web.id, 1)  # our read: "To Do"
+    assert ours is not None and ours.status_id == statuses["To Do"]
+    await db_session.execute(  # the other request, behind our read's back
+        update(Task).where(Task.id == ours.id).values(status_id=statuses["In Progress"]),
+        execution_options={"synchronize_session": False},
+    )
+
+    await task_service.change_status(
+        db_session, web, 1, ChangeStatusRequest(status_id=statuses["To Do"])
+    )
+
+    stored = await db_session.scalar(select(Task.status_id).where(Task.id == ours.id))
+    assert stored == statuses["To Do"]
 
 
 async def test_quick_action_makes_an_open_edit_form_stale(

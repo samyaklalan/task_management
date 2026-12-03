@@ -194,19 +194,32 @@ async def update_if_unchanged(
     *,
     expected_updated_at: datetime | None,
     values: dict[str, Any],
+    skip_if_same: bool = False,
 ) -> bool:
     """One-statement update. With ``expected_updated_at`` (TSK-4, or a quick action
     that sent a version) it only saves if nobody saved since; ``None`` (a quick
-    action without a version) is last write wins. False: no row matched (someone
-    saved meanwhile, or the task was deleted).
+    action without a version) is last write wins. ``skip_if_same`` (quick actions):
+    the row must also differ in a field we set, decided by the UPDATE itself on the
+    current row, not on an earlier read. False: no row matched (someone saved
+    meanwhile, the task was deleted, or it already holds these values).
     IntegrityError: a status deleted a moment ago."""
     statement = update(Task).where(Task.id == task_id)
     if expected_updated_at is not None:  # only check the version when one was sent
         statement = statement.where(Task.updated_at == expected_updated_at)
+    if skip_if_same:
+        statement = statement.where(
+            or_(*(getattr(Task, field).is_distinct_from(value) for field, value in values.items()))
+        )
     changed = await session.scalar(
         statement.values(**values, updated_at=func.statement_timestamp()).returning(Task.id)
     )
     return changed is not None
+
+
+async def current_version(session: AsyncSession, task_id: int) -> datetime | None:
+    """The stored ``updated_at`` (None: deleted). A column query, so it never
+    returns a stale value from the session's identity map."""
+    return await session.scalar(select(Task.updated_at).where(Task.id == task_id))
 
 
 async def delete_task(session: AsyncSession, project_id: int, number: int) -> bool:

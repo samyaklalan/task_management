@@ -242,10 +242,9 @@ async def _quick_save(
 ) -> TaskDetail:
     """Write one field. Setting the value it already has writes nothing (a card
     dropped back on its own column doesn't change ``updated_at``, so nobody
-    else's open edit form becomes stale)."""
-    ((field, value),) = values.items()
-    if getattr(task, field) != value:
-        await _save(session, project, task, values, data.expected_updated_at)
+    else's open edit form becomes stale). The UPDATE decides that on the
+    current row (IS DISTINCT FROM), not on our earlier unlocked read."""
+    await _save(session, project, task, values, data.expected_updated_at, skip_if_same=True)
     return await _detail(session, project, task.number)
 
 
@@ -264,23 +263,33 @@ async def _save(
     task: Task,
     values: dict[str, Any],
     expected_updated_at: datetime | None,
+    *,
+    skip_if_same: bool = False,
 ) -> None:
     """The UPDATE shared by TSK-4 and the quick actions, then commit."""
-    number = task.number  # read before a possible failure leaves `task` expired
+    task_id, number = task.id, task.number  # read before a failure expires `task`
     try:
         async with session.begin_nested():
             saved = await task_repository.update_if_unchanged(
-                session, task.id, expected_updated_at=expected_updated_at, values=values
+                session,
+                task_id,
+                expected_updated_at=expected_updated_at,
+                values=values,
+                skip_if_same=skip_if_same,
             )
     except IntegrityError as exc:
         _raise_if_status_gone(exc)
         raise
-    if not saved:
-        if expected_updated_at is None:  # last write wins, so no match = deleted
-            raise NotFoundError("Task")
-        # Saved or deleted by someone else since our SELECT (404 if deleted).
+    if saved:
+        await session.commit()
+        return
+    # No row matched: deleted, saved by someone else since the caller's version,
+    # or (skip_if_same) it already holds these values, so there's nothing to write.
+    version = await task_repository.current_version(session, task_id)
+    if version is None:
+        raise NotFoundError("Task")
+    if expected_updated_at is not None and version != expected_updated_at:
         raise StaleUpdateError(current=await _current(session, project, number))
-    await session.commit()
 
 
 # ── Checks ────────────────────────────────────────────────────────────────────
