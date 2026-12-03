@@ -10,33 +10,19 @@ import {
   setAuthCookies,
   type TokenPair,
 } from "@/lib/server/backend";
+import { refreshOnce, type RefreshResult } from "@/lib/server/refresh";
 
 /**
  * BFF proxy (docs/api.md 14.1): /api/v1/<path> → FastAPI /api/v1/<path>.
  *
  * - Adds `Authorization: Bearer <access cookie>`.
- * - Access token missing or expired: refreshes once with the refresh cookie
- *   (AUTH-3), stores the new pair and retries the request once.
- * - Another tab rotated the refresh token a moment ago (409 token_already_rotated):
- *   the browser already holds the newer cookie, so we answer `x-auth-retry: 1`
- *   and the client repeats the request.
+ * - Access token missing or expired: refreshes with the refresh cookie (AUTH-3),
+ *   retries the request once and sets the new cookies on the response.
+ *   Concurrent requests with the same refresh token share one AUTH-3 call
+ *   (see lib/server/refresh.ts), so each of them gets the new cookies.
+ * - Refresh fails: 4xx means the session has ended (401, cookies cleared);
+ *   backend down or 5xx is passed on and the cookies are kept.
  */
-
-type RefreshResult =
-  | { kind: "ok"; tokens: TokenPair }
-  | { kind: "retry" }
-  | { kind: "expired" };
-
-async function refresh(refreshToken: string): Promise<RefreshResult> {
-  const upstream = await callBackend("/auth/refresh", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (upstream.ok) return { kind: "ok", tokens: (await upstream.json()) as TokenPair };
-  if (upstream.status === 409) return { kind: "retry" };
-  return { kind: "expired" };
-}
 
 function sessionExpired(): NextResponse {
   const response = NextResponse.json(
@@ -47,11 +33,22 @@ function sessionExpired(): NextResponse {
   return response;
 }
 
-function retryWithNewerCookie(): NextResponse {
-  return NextResponse.json(
-    { error: { code: "token_already_rotated", message: "Please retry." } },
-    { status: 409, headers: { "x-auth-retry": "1" } },
-  );
+function refreshFailed(result: Exclude<RefreshResult, { kind: "ok" }>): NextResponse {
+  if (result.kind === "unavailable") {
+    return new NextResponse(result.body, {
+      status: result.status,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (result.kind === "retry") {
+    // Rotated outside our shared window (e.g. this server restarted): the client
+    // repeats the request once, in case its newer cookie has arrived meanwhile.
+    return NextResponse.json(
+      { error: { code: "token_already_rotated", message: "Please retry." } },
+      { status: 409, headers: { "x-auth-retry": "1" } },
+    );
+  }
+  return sessionExpired();
 }
 
 async function handle(request: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
@@ -74,9 +71,8 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ path: strin
 
   let newTokens: TokenPair | undefined;
   if (!accessToken && refreshToken) {
-    const result = await refresh(refreshToken);
-    if (result.kind === "retry") return retryWithNewerCookie();
-    if (result.kind === "expired") return sessionExpired();
+    const result = await refreshOnce(refreshToken);
+    if (result.kind !== "ok") return refreshFailed(result);
     newTokens = result.tokens;
     accessToken = newTokens.access_token;
   }
@@ -84,9 +80,8 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ path: strin
   let upstream = await send(accessToken);
 
   if (upstream.status === 401 && refreshToken && !newTokens) {
-    const result = await refresh(refreshToken);
-    if (result.kind === "retry") return retryWithNewerCookie();
-    if (result.kind === "expired") return sessionExpired();
+    const result = await refreshOnce(refreshToken);
+    if (result.kind !== "ok") return refreshFailed(result);
     newTokens = result.tokens;
     upstream = await send(newTokens.access_token);
   }
