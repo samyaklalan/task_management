@@ -1557,7 +1557,7 @@ Browser ──fetch /api/v1/...──▶ Next.js route handler (BFF) ──Beare
 ```
 
 - **The browser never sees a token.** Login (`app/api/auth/[action]/route.ts`) calls AUTH-2 and stores both tokens in `httpOnly`, `Secure`, `SameSite=Lax` cookies. Page scripts can't read httpOnly cookies, so an XSS bug can't steal the session.
-- **The BFF proxy** forwards each `/api/v1/*` request to FastAPI with `Authorization: Bearer <access cookie>`. On `401 not_authenticated` it calls AUTH-3 once, updates the cookies, and retries the original request once. On `409 token_already_rotated` it retries with the newer cookie.
+- **The BFF proxy** forwards each `/api/v1/*` request to FastAPI with `Authorization: Bearer <access cookie>`. When the access token is missing or rejected it calls AUTH-3, updates the cookies, and retries the original request once. Concurrent requests that carry the same refresh token share one AUTH-3 call, whose result is kept for 25 seconds (inside the 30-second grace of section 2.2), so every response sets the new cookies. A `409 token_already_rotated` outside that window is answered with `x-auth-retry: 1`, and the client repeats the request once. If the backend is down during a refresh, the BFF returns the error and keeps the cookies.
 - **Server components** (first page load) call FastAPI directly through `lib/api-client.ts`, reading the access cookie on the server. The page arrives already filled with data, with no loading spinner on first paint.
 - **Mutations** use `POST`/`PATCH`/`PUT`/`DELETE` through the proxy. `SameSite=Lax` cookies plus JSON-only bodies protect against cross-site request forgery (CSRF).
 
