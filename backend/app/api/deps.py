@@ -1,0 +1,167 @@
+"""Dependencies shared by the routers.
+
+    async def endpoint(session: SessionDep): ...                     # database
+    async def endpoint(user: CurrentUserDep): ...                    # logged in
+    @router.get(..., dependencies=[require_org_permission(Feature.USERS, Action.VIEW)])
+
+Routes under /projects/{public_id}/...:
+    async def endpoint(project: ProjectContextDep): ...      # can see it
+    async def endpoint(project: Annotated[ProjectContext,
+                       require_project_permission(Feature.TASKS, Action.CREATE)]): ...
+"""
+
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, Path, params
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.exceptions import (
+    NotAuthenticatedError,
+    NotFoundError,
+    PermissionDeniedError,
+    ProjectArchivedError,
+)
+from app.core.permissions import ADMIN_ROLE_NAME, Action, Feature
+from app.core.security import decode_access_token
+from app.db.session import get_session
+from app.models import Project, User
+from app.models.project import PROJECT_PUBLIC_ID_MAX_LENGTH, ProjectStatus
+from app.repositories import project as project_repository
+from app.repositories import user as user_repository
+from app.services.authorization import Permissions, load_permissions
+from app.services.email import EmailSender, get_email_sender
+
+# One database session per request (app/db/session.py); the service commits.
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+# How emails are sent (console in development); tests swap in a recorder.
+EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+async def get_current_user(
+    session: SessionDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> User:
+    """The logged-in user (section 2.1). Loaded from the database on every
+    request, so a deactivated user is locked out at once, not after 15 minutes."""
+    if credentials is None:
+        raise NotAuthenticatedError()
+    claims = decode_access_token(credentials.credentials)  # 401 if invalid or expired
+    user = await user_repository.get_by_id(session, claims.user_id)
+    if user is None or not user.is_active or user.organization_id != claims.organization_id:
+        raise NotAuthenticatedError()
+    return user
+
+
+CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+async def get_org_permissions(session: SessionDep, user: CurrentUserDep) -> Permissions:
+    """The user's org-wide permissions. FastAPI runs a dependency once per
+    request, so several checks in one request share this single query."""
+    return await load_permissions(session, user.id)
+
+
+OrgPermissionsDep = Annotated[Permissions, Depends(get_org_permissions)]
+
+
+def require_org_permission(feature: Feature, action: Action) -> params.Depends:
+    """A route guard for organization-level features (403 if not allowed)."""
+
+    async def check(permissions: OrgPermissionsDep) -> None:
+        if not permissions.allows(feature, action):
+            raise PermissionDeniedError()
+
+    return Depends(check)
+
+
+def require_org_admin() -> params.Depends:
+    """Allow only the organization's Admin role."""
+
+    async def check(permissions: OrgPermissionsDep) -> None:
+        if permissions.org_role is None or permissions.org_role.name != ADMIN_ROLE_NAME:
+            raise PermissionDeniedError()
+
+    return Depends(check)
+
+
+# ── Project-scoped routes ─────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class ProjectContext:
+    """The project in the URL, and what the caller may do in it."""
+
+    project: Project
+    permissions: Permissions
+
+    @property
+    def is_archived(self) -> bool:
+        return self.project.status == ProjectStatus.ARCHIVED
+
+
+async def get_project_context(
+    public_id: Annotated[str, Path(max_length=PROJECT_PUBLIC_ID_MAX_LENGTH)],
+    session: SessionDep,
+    user: CurrentUserDep,
+) -> ProjectContext:
+    """404 unless the project is in the caller's organization AND they have an
+    org-wide role or a role in this project (A-5, rule 3). Another tenant's
+    project, a made-up id and a project you can't access all look the same."""
+    project = await project_repository.get_by_public_id(session, user.organization_id, public_id)
+    # user.organization_id: the logged-in user's organization. `user` comes from
+    # CurrentUserDep (get_current_user), so it is always the caller's own organization.
+    #
+    if project is None:
+        raise NotFoundError("Project")
+    permissions = await load_permissions(session, user.id, project.id)
+    if not permissions.can_see_project:
+        raise NotFoundError("Project")
+    return ProjectContext(project=project, permissions=permissions)
+
+
+ProjectContextDep = Annotated[ProjectContext, Depends(get_project_context)]
+
+
+def require_project_permission(
+    feature: Feature, action: Action, *, allowed_when_archived: bool | None = None
+) -> params.Depends:
+    """Guard for project-scoped routes; returns the ProjectContext.
+
+    Order: 404 (can't see the project) → 403 (not allowed) → 409
+    ``project_archived`` (a write in an archived project, A-9). Reads are
+    allowed in archived projects; set ``allowed_when_archived=True`` for the
+    few writes that must work there (unarchive).
+    """
+    if allowed_when_archived is None:
+        allowed_when_archived = action is Action.VIEW
+    return _project_guard(((feature, action),), allowed_when_archived=allowed_when_archived)
+
+
+def require_any_project_permission(*grants: tuple[Feature, Action]) -> params.Depends:
+    """Like require_project_permission for reads that one of several
+    permissions allows, e.g. MEM-1: ``members.view`` OR ``tasks.view``."""
+    return _project_guard(
+        grants, allowed_when_archived=all(action is Action.VIEW for _, action in grants)
+    )
+
+
+def _project_guard(
+    grants: tuple[tuple[Feature, Action], ...], *, allowed_when_archived: bool
+) -> params.Depends:
+    async def check(context: ProjectContextDep, session: SessionDep) -> ProjectContext:
+        if not any(context.permissions.allows(feature, action) for feature, action in grants):
+            raise PermissionDeniedError()
+        if not allowed_when_archived:
+            # A write refused in archived projects: lock the project row against
+            # a simultaneous archive and re-read its status under that lock.
+            status = await project_repository.lock_for_child_write(session, context.project.id)
+            if status == ProjectStatus.ARCHIVED:
+                raise ProjectArchivedError()
+        return context
+
+    return Depends(check)
