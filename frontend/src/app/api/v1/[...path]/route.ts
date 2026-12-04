@@ -6,6 +6,7 @@ import {
   REFRESH_COOKIE,
   callBackend,
   clearAuthCookies,
+  rejectNonJson,
   relay,
   setAuthCookies,
   type TokenPair,
@@ -22,6 +23,7 @@ import { refreshOnce, type RefreshResult } from "@/lib/server/refresh";
  *   (see lib/server/refresh.ts), so each of them gets the new cookies.
  * - Refresh fails: 4xx means the session has ended (401, cookies cleared);
  *   backend down or 5xx is passed on and the cookies are kept.
+ * - Writes (POST, PUT, PATCH, DELETE) must be sent as JSON, otherwise 415 (CSRF guard).
  */
 
 function sessionExpired(): NextResponse {
@@ -52,6 +54,12 @@ function refreshFailed(result: Exclude<RefreshResult, { kind: "ok" }>): NextResp
 }
 
 async function handle(request: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const hasBody = !["GET", "HEAD"].includes(request.method);
+  if (hasBody) {
+    const rejected = rejectNonJson(request);
+    if (rejected) return rejected;
+  }
+
   const { path } = await ctx.params;
   const target = `/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
   const jar = await cookies();
@@ -59,7 +67,6 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ path: strin
   const refreshToken = jar.get(REFRESH_COOKIE)?.value;
 
   // Read the body once: it may be sent twice (before and after a refresh).
-  const hasBody = !["GET", "HEAD"].includes(request.method);
   const body = hasBody ? await request.text() : undefined;
   const send = (token?: string) =>
     callBackend(target, {

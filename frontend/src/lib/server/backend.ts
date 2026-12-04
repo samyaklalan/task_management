@@ -46,6 +46,29 @@ export function clearAuthCookies(response: NextResponse): void {
   response.cookies.set(REFRESH_COOKIE, "", { ...cookieBase, maxAge: 0 });
 }
 
+/**
+ * CSRF guard for every write (docs/api.md 14.1: JSON-only bodies).
+ * A cross-site <form> can only send urlencoded, multipart or text/plain, and a
+ * cross-site fetch with a JSON content type needs a CORS preflight that this
+ * server never allows. Without this check, a text/plain form could post a
+ * JSON-looking body to /api/auth/login and log the victim into the attacker's
+ * account (login CSRF), because the BFF would forward it as JSON.
+ * Returns a 415 response to send back, or null when the request is fine.
+ */
+export function rejectNonJson(request: Request): NextResponse | null {
+  const mediaType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (mediaType === "application/json") return null;
+  return NextResponse.json(
+    {
+      error: {
+        code: "unsupported_media_type",
+        message: "Send the request as JSON (Content-Type: application/json).",
+      },
+    },
+    { status: 415 },
+  );
+}
+
 /** Calls FastAPI; network failures become a 502 in the API's own error shape. */
 export async function callBackend(
   path: string,
