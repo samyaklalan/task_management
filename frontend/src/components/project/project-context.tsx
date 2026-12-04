@@ -10,6 +10,8 @@ interface ProjectContextValue {
   archived: boolean;
   /** Can the user do this here? Writes are always false in an archived project (A-9). */
   can: (feature: ProjectFeature, action: Action) => boolean;
+  openTask: (number: number) => void;
+  openCreateTask: (defaults?: { status_id?: number; space_id?: number }) => void;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);

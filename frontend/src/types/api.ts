@@ -65,6 +65,22 @@ export interface Project extends ProjectSummary {
   my_permissions: Record<ProjectFeature, Grants>;
 }
 
+export interface Member {
+  user: Ref;
+  role: Ref;
+  scope: "project" | "organization";
+}
+
+export interface Space {
+  id: number;
+  name: string;
+  description: string | null;
+  position: number;
+  task_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export type Category = "todo" | "in_progress" | "done";
 
 export interface Status {
@@ -78,6 +94,7 @@ export interface Status {
 }
 
 export type Priority = "low" | "medium" | "high" | "urgent";
+export const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low"];
 
 export interface StatusRef {
   id: number;
@@ -98,4 +115,10 @@ export interface TaskSummary {
   end_date: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface Task extends TaskSummary {
+  description: string | null;
+  created_by: Ref;
+  comment_count: number;
 }

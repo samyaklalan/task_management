@@ -1,11 +1,14 @@
 "use client";
 
-import { Archive } from "lucide-react";
+import { Archive, Plus } from "lucide-react";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
-import { useMemo, type ReactNode } from "react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { PageContainer, PageHeader } from "@/components/shell/page-header";
+import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
+import { TaskDrawer } from "@/components/tasks/task-drawer";
+import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
@@ -22,12 +25,35 @@ const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [{ hre
 export function ProjectLayout({ children }: { children: ReactNode }) {
   const { publicId } = useParams<{ publicId: string }>();
   const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const project = useProject(publicId);
+  const [createDefaults, setCreateDefaults] = useState<{ status_id?: number; space_id?: number } | null>(null);
+
+  const taskParam = Number(searchParams.get("task"));
+  const openNumber = Number.isInteger(taskParam) && taskParam > 0 ? taskParam : null;
+
+  const setTaskParam = useCallback(
+    (number: number | null) => {
+      const next = new URLSearchParams(searchParams.toString());
+      if (number) next.set("task", String(number));
+      else next.delete("task");
+      const query = next.toString();
+      router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
+  const openTask = useCallback((number: number) => setTaskParam(number), [setTaskParam]);
+  const openCreateTask = useCallback((defaults?: { status_id?: number; space_id?: number }) => setCreateDefaults(defaults ?? {}), []);
 
   const data = project.data;
   const value = useMemo(
-    () => (data ? { project: data, publicId, archived: data.status === "archived", can: permissionChecker(data) } : null),
-    [data, publicId],
+    () =>
+      data
+        ? { project: data, publicId, archived: data.status === "archived", can: permissionChecker(data), openTask, openCreateTask }
+        : null,
+    [data, publicId, openTask, openCreateTask],
   );
 
   if (project.isPending) {
@@ -76,6 +102,13 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
               {value.project.status !== "active" && <ProjectStatusBadge status={value.project.status} />}
             </span>
           }
+          actions={
+            value.can("tasks", "create") && (
+              <Button variant="primary" size="lg" icon={<Plus className="size-4" strokeWidth={2.4} aria-hidden="true" />} onClick={() => openCreateTask()}>
+                New task
+              </Button>
+            )
+          }
         />
 
         {value.archived && (
@@ -107,6 +140,15 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
 
         {children}
       </PageContainer>
+
+      <TaskDrawer number={openNumber} onClose={() => setTaskParam(null)} />
+      {createDefaults && (
+        <CreateTaskDialog
+          defaults={createDefaults}
+          onClose={() => setCreateDefaults(null)}
+          onCreated={() => setCreateDefaults(null)}
+        />
+      )}
     </ProjectProvider>
   );
 }

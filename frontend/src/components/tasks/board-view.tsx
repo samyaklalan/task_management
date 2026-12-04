@@ -1,6 +1,6 @@
 "use client";
 
-import { Inbox } from "lucide-react";
+import { Inbox, Plus } from "lucide-react";
 import { memo } from "react";
 
 import { useProjectContext } from "@/components/project/project-context";
@@ -15,8 +15,9 @@ import { TaskCard } from "./task-card";
 
 /** One column per status, each loading its own tasks (14.2: one query per column). */
 export function BoardView() {
-  const { publicId } = useProjectContext();
+  const { publicId, can, openTask, openCreateTask } = useProjectContext();
   const statuses = useStatuses(publicId);
+  const canCreate = can("tasks", "create");
 
   if (statuses.isPending) {
     return (
@@ -32,13 +33,29 @@ export function BoardView() {
   return (
     <div className="-mx-4 grid auto-cols-[minmax(280px,1fr)] grid-flow-col items-start gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
       {statuses.data.map((status) => (
-        <BoardColumn key={status.id} status={status} />
+        <BoardColumn
+          key={status.id}
+          status={status}
+          canCreate={canCreate}
+          onOpen={openTask}
+          onAdd={() => openCreateTask({ status_id: status.id })}
+        />
       ))}
     </div>
   );
 }
 
-const BoardColumn = memo(function BoardColumn({ status }: { status: Status }) {
+const BoardColumn = memo(function BoardColumn({
+  status,
+  canCreate,
+  onOpen,
+  onAdd,
+}: {
+  status: Status;
+  canCreate: boolean;
+  onOpen: (number: number) => void;
+  onAdd: () => void;
+}) {
   const { publicId } = useProjectContext();
   const tasks = useColumnTasks(publicId, { status_id: status.id });
   const items = tasks.data?.pages.flatMap((p) => p.items) ?? [];
@@ -64,7 +81,7 @@ const BoardColumn = memo(function BoardColumn({ status }: { status: Status }) {
         <ul className="flex flex-col gap-2.5">
           {items.map((task) => (
             <li key={task.number}>
-              <TaskCard task={task} />
+              <TaskCard task={task} onOpen={onOpen} />
             </li>
           ))}
         </ul>
@@ -73,6 +90,11 @@ const BoardColumn = memo(function BoardColumn({ status }: { status: Status }) {
       {tasks.hasNextPage && (
         <Button size="sm" variant="ghost" loading={tasks.isFetchingNextPage} onClick={() => tasks.fetchNextPage()}>
           Load more
+        </Button>
+      )}
+      {canCreate && (
+        <Button variant="dashed" size="md" onClick={onAdd} icon={<Plus className="size-3.5" aria-hidden="true" />}>
+          Add task
         </Button>
       )}
     </section>
