@@ -21,8 +21,9 @@ import { refreshOnce, type RefreshResult } from "@/lib/server/refresh";
  *   retries the request once and sets the new cookies on the response.
  *   Concurrent requests with the same refresh token share one AUTH-3 call
  *   (see lib/server/refresh.ts), so each of them gets the new cookies.
- * - Refresh fails: 4xx means the session has ended (401, cookies cleared);
- *   backend down or 5xx is passed on and the cookies are kept.
+ * - Refresh fails: only a 401 from AUTH-3 ends the session (401 to the browser,
+ *   cookies cleared). Any other error, such as the backend being down, is passed
+ *   on with its request id and the cookies are kept.
  * - Writes (POST, PUT, PATCH, DELETE) must be sent as JSON, otherwise 415 (CSRF guard).
  */
 
@@ -36,11 +37,10 @@ function sessionExpired(): NextResponse {
 }
 
 function refreshFailed(result: Exclude<RefreshResult, { kind: "ok" }>): NextResponse {
-  if (result.kind === "unavailable") {
-    return new NextResponse(result.body, {
-      status: result.status,
-      headers: { "content-type": "application/json" },
-    });
+  if (result.kind === "failed") {
+    const headers = new Headers({ "content-type": "application/json" });
+    if (result.requestId) headers.set("x-request-id", result.requestId);
+    return new NextResponse(result.body, { status: result.status, headers });
   }
   if (result.kind === "retry") {
     // Rotated outside our shared window (e.g. this server restarted): the client

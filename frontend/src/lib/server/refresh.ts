@@ -23,10 +23,10 @@ export type RefreshResult =
   | { kind: "ok"; tokens: TokenPair }
   /** 409 token_already_rotated outside our window (e.g. after a server restart). */
   | { kind: "retry" }
-  /** 4xx (invalid, expired or reused token): the session is over. */
+  /** 401 (invalid, expired or reused token): the session is over. */
   | { kind: "expired" }
-  /** Backend down or 5xx: the session may still be fine, so keep the cookies. */
-  | { kind: "unavailable"; status: number; body: string };
+  /** Anything else (backend down, 5xx, 429, ...): the session may still be fine, so keep the cookies. */
+  | { kind: "failed"; status: number; body: string; requestId: string | null };
 
 const REUSE_WINDOW_MS = 25_000;
 const REFRESH_TIMEOUT_MS = 10_000;
@@ -51,12 +51,19 @@ async function callRefresh(refreshToken: string): Promise<RefreshResult> {
     });
     if (upstream.ok) return { kind: "ok", tokens: (await upstream.json()) as TokenPair };
     if (upstream.status === 409) return { kind: "retry" };
-    if (upstream.status < 500) return { kind: "expired" };
-    return { kind: "unavailable", status: upstream.status, body: await upstream.text() };
+    // Only 401 (invalid, expired or reused token) ends the session.
+    if (upstream.status === 401) return { kind: "expired" };
+    return {
+      kind: "failed",
+      status: upstream.status,
+      body: await upstream.text(),
+      requestId: upstream.headers.get("x-request-id"),
+    };
   } catch {
     return {
-      kind: "unavailable",
+      kind: "failed",
       status: 502,
+      requestId: null,
       body: JSON.stringify({
         error: { code: "backend_unreachable", message: "The server can't be reached." },
       }),
