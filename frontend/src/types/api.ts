@@ -71,6 +71,20 @@ export interface Member {
   scope: "project" | "organization";
 }
 
+export interface Team {
+  id: number;
+  name: string;
+  description: string | null;
+  member_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamMember {
+  user: Ref;
+  joined_at: string;
+}
+
 export interface Space {
   id: number;
   name: string;

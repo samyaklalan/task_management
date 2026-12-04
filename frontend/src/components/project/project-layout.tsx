@@ -23,6 +23,8 @@ import { permissionChecker, ProjectProvider } from "./project-context";
 const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [
   { href: "", label: "Board", feature: "tasks" },
   { href: "/list", label: "List", feature: "tasks" },
+  { href: "/spaces", label: "Spaces", feature: "spaces" },
+  { href: "/teams", label: "Teams", feature: "teams" },
 ];
 
 export function ProjectLayout({ children }: { children: ReactNode }) {
