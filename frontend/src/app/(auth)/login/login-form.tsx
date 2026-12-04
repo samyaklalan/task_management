@@ -1,0 +1,69 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { AuthHeading } from "@/components/auth/auth-heading";
+import { PasswordInput } from "@/components/auth/password-input";
+import { Button } from "@/components/ui/button";
+import { Field, FormAlert, Input } from "@/components/ui/field";
+import { api, ApiError, errorMessage } from "@/lib/api";
+import { email } from "@/lib/schemas";
+
+const schema = z.object({
+  email,
+  password: z.string().min(1, "Enter your password"),
+});
+type Values = z.infer<typeof schema>;
+
+/** Only same-site paths are followed after login (no open redirect). */
+function safeNext(next: string | null): string {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/projects";
+}
+
+export function LoginForm() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [formError, setFormError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: "", password: "" } });
+
+  const onSubmit = handleSubmit(async (values) => {
+    setFormError(null);
+    try {
+      await api("/auth/login", { base: "/api", method: "POST", body: values });
+      router.replace(safeNext(params.get("next")));
+      router.refresh();
+    } catch (error) {
+      setFormError(
+        error instanceof ApiError && error.code === "invalid_credentials"
+          ? "That email and password don't match an active account."
+          : errorMessage(error),
+      );
+    }
+  });
+
+  return (
+    <>
+      <AuthHeading title="Log in">Welcome back. Log in to your workspace.</AuthHeading>
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        {formError && <FormAlert>{formError}</FormAlert>}
+        <Field label="Email" error={errors.email?.message}>
+          <Input type="email" autoComplete="email" autoFocus invalid={!!errors.email} {...register("email")} />
+        </Field>
+        <Field label="Password" error={errors.password?.message}>
+          <PasswordInput autoComplete="current-password" invalid={!!errors.password} {...register("password")} />
+        </Field>
+        <Button type="submit" variant="primary" size="lg" loading={isSubmitting} className="w-full">
+          Log in
+        </Button>
+      </form>
+    </>
+  );
+}

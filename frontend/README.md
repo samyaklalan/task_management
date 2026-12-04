@@ -24,6 +24,7 @@ Browser ──/api/v1/...──▶ Next.js BFF (src/app/api/v1/[...path]/route.t
 
 - **The browser never sees a token.** Login and register (`src/app/api/auth/*`) put the access and refresh tokens in httpOnly cookies.
 - **The BFF adds the Bearer header.** It refreshes once when the access token has expired, and answers `x-auth-retry` when another tab rotated the refresh token a moment ago (A-11).
+- **`src/proxy.ts` only decides where to send the browser** (to /login, or into the app). FastAPI still checks every permission on every request.
 
 ## Checks
 
