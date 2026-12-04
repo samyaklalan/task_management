@@ -108,13 +108,13 @@ export const useTaskPage = (publicId: string, params: Query) =>
     placeholderData: keepPreviousData,
   });
 
-/** One board column: tasks of one status, 50 at a time ("Load more"). */
+/** One board column: tasks of one status, 6 at a time ("Load more"). */
 export const useColumnTasks = (publicId: string, params: Query) =>
   useInfiniteQuery({
     queryKey: keys.tasks(publicId, { ...params, view: "column" }),
     queryFn: ({ pageParam, signal }) =>
       api<Page<TaskSummary>>(`${base(publicId)}/tasks`, {
-        query: { ...params, page: pageParam, page_size: 50 },
+        query: { ...params, page: pageParam, page_size: 6 },
         signal,
       }),
     initialPageParam: 1,
