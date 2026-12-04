@@ -20,7 +20,12 @@ import { ProjectStatusBadge } from "../projects/project-badges";
 
 import { permissionChecker, ProjectProvider } from "./project-context";
 
-const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [{ href: "", label: "Board", feature: "tasks" }];
+const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [
+  { href: "", label: "Board", feature: "tasks" },
+  { href: "/list", label: "List", feature: "tasks" },
+  { href: "/spaces", label: "Spaces", feature: "spaces" },
+  { href: "/teams", label: "Teams", feature: "teams" },
+];
 
 export function ProjectLayout({ children }: { children: ReactNode }) {
   const { publicId } = useParams<{ publicId: string }>();
@@ -28,7 +33,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const project = useProject(publicId);
-  const [createDefaults, setCreateDefaults] = useState<{ status_id?: number; space_id?: number } | null>(null);
+  const [createDefaults, setCreateDefaults] = useState<{ space_id?: number } | null>(null);
 
   const taskParam = Number(searchParams.get("task"));
   const openNumber = Number.isInteger(taskParam) && taskParam > 0 ? taskParam : null;
@@ -45,7 +50,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   );
 
   const openTask = useCallback((number: number) => setTaskParam(number), [setTaskParam]);
-  const openCreateTask = useCallback((defaults?: { status_id?: number; space_id?: number }) => setCreateDefaults(defaults ?? {}), []);
+  const openCreateTask = useCallback((defaults?: { space_id?: number }) => setCreateDefaults(defaults ?? {}), []);
 
   const data = project.data;
   const value = useMemo(
@@ -103,6 +108,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
             </span>
           }
           actions={
+            pathname === base &&
             value.can("tasks", "create") && (
               <Button variant="primary" size="lg" icon={<Plus className="size-4" strokeWidth={2.4} aria-hidden="true" />} onClick={() => openCreateTask()}>
                 New task
@@ -117,7 +123,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
           </FormAlert>
         )}
 
-        <nav aria-label="Project views" className="-mt-1 flex gap-1 overflow-x-auto border-b border-zinc-200">
+        <nav aria-label="Project views" className="-mt-1 flex gap-2 overflow-x-auto border-b border-zinc-200 pb-2">
           {tabs.map((tab) => {
             const href = `${base}${tab.href}`;
             const active = tab.href === "" ? pathname === base : pathname.startsWith(href);
@@ -127,8 +133,10 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors",
-                  active ? "border-accent font-semibold text-zinc-900" : "border-transparent text-zinc-600 hover:text-zinc-900",
+                  "shrink-0 rounded-lg border px-4 py-3 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                  active
+                    ? "border-accent bg-accent font-semibold text-white shadow-sm"
+                    : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500 hover:bg-zinc-50",
                 )}
               >
                 {tab.label}

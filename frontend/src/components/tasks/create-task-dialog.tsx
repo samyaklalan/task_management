@@ -19,7 +19,7 @@ import type { Space, Status, Task } from "@/types/api";
 import { TASK_FIELDS, TaskFields, taskSchema, valuesToBody, type TaskValues } from "./task-form";
 
 interface Props {
-  defaults: { status_id?: number; space_id?: number };
+  defaults: { space_id?: number };
   onClose: () => void;
   onCreated: (number: number) => void;
 }
@@ -74,7 +74,7 @@ function CreateTaskForm({
     defaultValues: {
       title: "",
       description: "",
-      status_id: String(defaults.status_id ?? firstTodo?.id ?? ""),
+      status_id: String(firstTodo?.id ?? ""),
       space_id: String(defaults.space_id ?? spaces[0]?.id ?? ""),
       priority: "medium",
       assignee_id: "",
@@ -103,7 +103,7 @@ function CreateTaskForm({
     >
       <DialogBody>
         {formError && <FormAlert>{formError}</FormAlert>}
-        <TaskFields publicId={publicId} register={register} errors={errors} autoFocusTitle />
+        <TaskFields publicId={publicId} register={register} errors={errors} autoFocusTitle showStatus={false} />
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose} disabled={create.isPending}>
