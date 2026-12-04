@@ -22,20 +22,26 @@ export function Pagination({
   const to = Math.min(page * page_size, total_items);
   return (
     <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-zinc-600">
-      <p>
-        Showing <span className="font-medium text-zinc-900">{from}–{to}</span> of{" "}
-        <span className="font-medium text-zinc-900">{total_items}</span> {noun}
+      <p className="text-black">
+        Showing <span className="font-medium text-black">{from}–{to}</span> of{" "}
+        <span className="font-medium text-black">{total_items}</span> {noun}
         {query ? <> for &ldquo;{query}&rdquo;</> : null}
       </p>
       {total_pages > 1 && (
         <div className="flex items-center gap-2">
-          <Button size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)} icon={<ChevronLeft className="size-4" aria-hidden="true" />}>
+          <Button
+            size="sm"
+            className="border-black text-black disabled:text-black"
+            disabled={page <= 1}
+            onClick={() => onPage(page - 1)}
+            icon={<ChevronLeft className="size-4" aria-hidden="true" />}
+          >
             Previous
           </Button>
           <span>
             Page {page} of {total_pages}
           </span>
-          <Button size="sm" disabled={page >= total_pages} onClick={() => onPage(page + 1)}>
+          <Button size="sm" className="border-black text-black disabled:text-black" disabled={page >= total_pages} onClick={() => onPage(page + 1)}>
             Next
             <ChevronRight className="size-4" aria-hidden="true" />
           </Button>

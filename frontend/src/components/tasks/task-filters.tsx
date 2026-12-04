@@ -75,8 +75,15 @@ export function TaskFilterBar({ showSort = true }: { showSort?: boolean }) {
         label="Search tasks"
         placeholder="Search title or key, e.g. WEB-12"
         className="w-full sm:w-[360px]"
+        controlClassName="border-black hover:border-black focus-within:border-black"
       />
-      <Select aria-label="Space" value={space} onChange={(e) => set({ space_id: e.target.value })} className="h-[38px] w-auto max-w-[200px] text-[13px] text-zinc-700">
+      <Select
+        aria-label="Space"
+        value={space}
+        onChange={(e) => set({ space_id: e.target.value })}
+        className="h-[38px] w-auto max-w-[200px] text-[13px] text-zinc-700"
+        controlClassName="border-black hover:border-black focus:border-black"
+      >
         <option value="">Space: All</option>
         {spaces.data?.map((s) => (
           <option key={s.id} value={s.id}>
@@ -84,7 +91,13 @@ export function TaskFilterBar({ showSort = true }: { showSort?: boolean }) {
           </option>
         ))}
       </Select>
-      <Select aria-label="Assignee" value={assignee} onChange={(e) => set({ assignee: e.target.value })} className="h-[38px] w-auto max-w-[200px] text-[13px] text-zinc-700">
+      <Select
+        aria-label="Assignee"
+        value={assignee}
+        onChange={(e) => set({ assignee: e.target.value })}
+        className="h-[38px] w-auto max-w-[200px] text-[13px] text-zinc-700"
+        controlClassName="border-black hover:border-black focus:border-black"
+      >
         <option value="">Assignee: Anyone</option>
         <option value="none">Unassigned</option>
         {members.data?.items.map((m) => (
@@ -96,7 +109,12 @@ export function TaskFilterBar({ showSort = true }: { showSort?: boolean }) {
       <Popover
         label="Priority"
         trigger={({ open, toggle, id }) => (
-          <Button onClick={toggle} aria-expanded={open} aria-controls={id} className={cn(priorities.length > 0 && "border-accent/50 bg-accent-soft text-accent-text")}>
+          <Button
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls={id}
+            className={cn("border-black", priorities.length > 0 && "bg-accent-soft text-accent-text")}
+          >
             {priorityLabel}
             <ChevronDown className="size-3.5" aria-hidden="true" />
           </Button>
@@ -122,7 +140,13 @@ export function TaskFilterBar({ showSort = true }: { showSort?: boolean }) {
         })}
       </Popover>
       {showSort && (
-        <Select aria-label="Sort" value={sortValue} onChange={(e) => set({ sort: e.target.value })} className="h-[38px] w-auto text-[13px] text-zinc-700">
+        <Select
+          aria-label="Sort"
+          value={sortValue}
+          onChange={(e) => set({ sort: e.target.value })}
+          className="h-[38px] w-auto text-[13px] text-zinc-700"
+          controlClassName="border-black hover:border-black focus:border-black"
+        >
           {TASK_SORTS.map((s) => (
             <option key={s.value} value={s.value}>
               Sort: {s.label}

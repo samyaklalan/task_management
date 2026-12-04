@@ -13,10 +13,11 @@ interface SearchInputProps {
   placeholder: string;
   label: string;
   className?: string;
+  controlClassName?: string;
 }
 
 /** The text lives here (not in the page), so typing re-renders only this input. */
-export function SearchInput({ value, onSearch, placeholder, label, className }: SearchInputProps) {
+export function SearchInput({ value, onSearch, placeholder, label, className, controlClassName }: SearchInputProps) {
   const [text, setText] = useState(value);
   const [applied, setApplied] = useState(value);
   const trimmed = text.trim();
@@ -40,6 +41,7 @@ export function SearchInput({ value, onSearch, placeholder, label, className }: 
         className={cn(
           "flex h-[38px] items-center gap-2 rounded-lg border bg-white px-3 text-zinc-500 transition-colors focus-within:ring-3 focus-within:ring-accent/15",
           "border-zinc-300 hover:border-zinc-400 focus-within:border-accent",
+          controlClassName,
         )}
       >
         <Search className="size-4 shrink-0" aria-hidden="true" />

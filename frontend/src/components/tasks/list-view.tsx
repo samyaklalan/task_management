@@ -20,7 +20,7 @@ import { PRIORITIES, type Priority, type Ref, type Space, type Status, type Task
 
 import { TaskFilterBar, useTaskFilters } from "./task-filters";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 10;
 const EMPTY: never[] = [];
 
 /** One-field quick actions: TSK-5 status, TSK-6 assignee, TSK-7 priority, TSK-9 space. */
