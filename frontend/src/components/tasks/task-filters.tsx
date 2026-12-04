@@ -49,8 +49,9 @@ export function useTaskFilters() {
     [q, space, assignee, priorityKey, sort, order],
   );
 
+  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
   const active = Boolean(q || space || assignee || priorities.length);
-  return { q, space, assignee, priorities, sortValue, query, set, active };
+  return { q, space, assignee, priorities, sortValue, page, query, set, active };
 }
 
 export function TaskFilterBar({ showSort = true }: { showSort?: boolean }) {

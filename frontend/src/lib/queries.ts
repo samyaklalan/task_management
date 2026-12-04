@@ -82,6 +82,14 @@ export const useMembers = (publicId: string, params: Query = {}, enabled = true)
     enabled,
   });
 
+export const useTaskPage = (publicId: string, params: Query) =>
+  useQuery({
+    queryKey: keys.tasks(publicId, params),
+    queryFn: ({ signal }) =>
+      api<Page<TaskSummary>>(`${base(publicId)}/tasks`, { query: params, signal }),
+    placeholderData: keepPreviousData,
+  });
+
 /** One board column: tasks of one status, 50 at a time ("Load more"). */
 export const useColumnTasks = (publicId: string, params: Query) =>
   useInfiniteQuery({
