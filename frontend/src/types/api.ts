@@ -3,7 +3,22 @@
 export type Action = "view" | "create" | "edit" | "delete";
 export type Grants = Record<Action, boolean>;
 
+export const FEATURES = [
+  "organization",
+  "users",
+  "roles",
+  "projects",
+  "members",
+  "teams",
+  "spaces",
+  "task_statuses",
+  "tasks",
+  "comments",
+] as const;
+export type Feature = (typeof FEATURES)[number];
+
 export type OrgFeature = "organization" | "users" | "roles" | "projects";
+export type ProjectFeature = Exclude<Feature, "organization" | "users" | "roles">;
 
 export interface Ref {
   id: number;
@@ -41,4 +56,69 @@ export interface ProjectSummary {
   start_date: string | null;
   end_date: string | null;
   updated_at: string;
+}
+
+export interface Project extends ProjectSummary {
+  description: string | null;
+  created_at: string;
+  task_counts: { todo: number; in_progress: number; done: number; total: number };
+  my_permissions: Record<ProjectFeature, Grants>;
+}
+
+export interface Member {
+  user: Ref;
+  role: Ref;
+  scope: "project" | "organization";
+}
+
+export interface Space {
+  id: number;
+  name: string;
+  description: string | null;
+  position: number;
+  task_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Category = "todo" | "in_progress" | "done";
+
+export interface Status {
+  id: number;
+  name: string;
+  color: string;
+  category: Category;
+  position: number;
+  task_count: number;
+  updated_at: string;
+}
+
+export type Priority = "low" | "medium" | "high" | "urgent";
+export const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low"];
+
+export interface StatusRef {
+  id: number;
+  name: string;
+  color: string;
+  category: Category;
+}
+
+export interface TaskSummary {
+  number: number;
+  key: string;
+  title: string;
+  priority: Priority;
+  space: Ref;
+  status: StatusRef;
+  assignee: Ref | null;
+  start_date: string | null;
+  end_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Task extends TaskSummary {
+  description: string | null;
+  created_by: Ref;
+  comment_count: number;
 }

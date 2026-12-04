@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { initials } from "@/lib/format";
-import { useMe } from "@/lib/queries";
+import { useMe, useProjects } from "@/lib/queries";
 
 function NavLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
   return (
@@ -26,9 +26,16 @@ function NavLink({ href, active, children }: { href: string; active: boolean; ch
   );
 }
 
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return <p className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">{children}</p>;
+}
+
+const RECENT_PROJECTS = { sort: "updated_at", order: "desc", page_size: 8 } as const;
+
 export const Sidebar = memo(function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const me = useMe();
+  const projects = useProjects(RECENT_PROJECTS);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -80,6 +87,22 @@ export const Sidebar = memo(function Sidebar({ onNavigate }: { onNavigate?: () =
           <FolderKanban className="size-4 text-zinc-500" aria-hidden="true" />
           All projects
         </NavLink>
+      </div>
+
+      <div className="flex flex-col gap-0.5">
+        <SectionLabel>Projects</SectionLabel>
+        {projects.isPending &&
+          [1, 2, 3].map((n) => <Skeleton key={n} className="mx-2.5 my-1.5 h-4" />)}
+        {projects.data?.items.length === 0 && <p className="px-2.5 py-1 text-[13px] text-zinc-500">No projects yet</p>}
+        {projects.data?.items.map((project) => {
+          const href = `/projects/${project.public_id}`;
+          return (
+            <NavLink key={project.public_id} href={href} active={pathname.startsWith(href)}>
+              <span className="min-w-0 flex-1 truncate">{project.name}</span>
+              <span className="font-mono text-xs font-normal text-zinc-500">{project.task_prefix}</span>
+            </NavLink>
+          );
+        })}
       </div>
 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-zinc-200 pt-4">

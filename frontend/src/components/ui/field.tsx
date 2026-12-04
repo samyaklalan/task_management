@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, ChevronDown } from "lucide-react";
 import {
   cloneElement,
   forwardRef,
@@ -34,9 +34,44 @@ export const Input = forwardRef<HTMLInputElement, ComponentProps<"input"> & Inva
   return <input ref={ref} aria-invalid={invalid || undefined} className={controlClass(invalid, cn("h-10 px-3", className))} {...props} />;
 });
 
+export const Textarea = forwardRef<HTMLTextAreaElement, ComponentProps<"textarea"> & Invalid>(function Textarea(
+  { invalid, className, rows = 4, ...props },
+  ref,
+) {
+  return (
+    <textarea
+      ref={ref}
+      rows={rows}
+      aria-invalid={invalid || undefined}
+      className={controlClass(invalid, cn("resize-y px-3 py-2.5 leading-relaxed", className))}
+      {...props}
+    />
+  );
+});
+
+export const Select = forwardRef<HTMLSelectElement, ComponentProps<"select"> & Invalid>(function Select(
+  { invalid, className, children, ...props },
+  ref,
+) {
+  // Width/height classes apply to the wrapper so the chevron stays inside the box.
+  return (
+    <span className={cn("relative inline-flex h-10 w-full text-sm", className)}>
+      <select
+        ref={ref}
+        aria-invalid={invalid || undefined}
+        className={controlClass(invalid, "h-full min-h-8 w-full appearance-none pr-9 pl-3 text-[length:inherit]")}
+        {...props}
+      >
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-zinc-500" aria-hidden="true" />
+    </span>
+  );
+});
+
 interface FieldProps {
   label: ReactNode;
-  /** The control (an Input). Its id and aria-describedby are wired up here. */
+  /** The control: an Input, Textarea or Select. Its id, aria-describedby are wired up here. */
   children: ReactElement<{ id?: string; "aria-describedby"?: string }>;
   hint?: ReactNode;
   error?: string;
