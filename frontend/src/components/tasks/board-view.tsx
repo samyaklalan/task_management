@@ -43,6 +43,7 @@ export function BoardView() {
   const [dragged, setDragged] = useState<TaskSummary | null>(null);
   const canEdit = can("tasks", "edit");
   const canCreate = can("tasks", "create");
+  const todoStatusId = statuses.data?.find((status) => status.category === "todo")?.id;
 
   // Mouse: a small move threshold keeps a plain click a click. Touch: press and
   // hold to drag, so a normal swipe still scrolls the board on a phone.
@@ -133,10 +134,10 @@ export function BoardView() {
               status={status}
               query={query}
               canEdit={canEdit}
-              canCreate={canCreate}
+              canCreate={canCreate && status.id === todoStatusId}
               filtered={active}
               onOpen={openTask}
-              onAdd={() => openCreateTask({ status_id: status.id, space_id: space ? Number(space) : undefined })}
+              onAdd={() => openCreateTask({ space_id: space ? Number(space) : undefined })}
             />
           ))}
         </div>
@@ -204,7 +205,13 @@ const BoardColumn = memo(function BoardColumn({
       )}
 
       {tasks.hasNextPage && (
-        <Button size="sm" variant="ghost" loading={tasks.isFetchingNextPage} onClick={() => tasks.fetchNextPage()}>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="border-black text-black disabled:text-black"
+          loading={tasks.isFetchingNextPage}
+          onClick={() => tasks.fetchNextPage()}
+        >
           Load more
         </Button>
       )}

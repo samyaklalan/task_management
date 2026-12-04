@@ -19,6 +19,8 @@ import type {
   Status,
   Task,
   TaskSummary,
+  Team,
+  TeamMember,
 } from "@/types/api";
 
 /** Cache keys from docs/api.md 14.2: invalidate exactly the affected ones. */
@@ -29,6 +31,8 @@ export const keys = {
   statuses: (id: string) => ["statuses", id] as const,
   spaces: (id: string) => ["spaces", id] as const,
   members: (id: string, params?: Query) => ["members", id, params ?? {}] as const,
+  teams: (id: string) => ["teams", id] as const,
+  teamMembers: (id: string, teamId: number) => ["teams", id, teamId, "members"] as const,
   tasks: (id: string, params?: Query) =>
     (params ? ["tasks", id, params] : ["tasks", id]) as readonly unknown[],
   task: (id: string, number: number) => ["task", id, number] as const,
@@ -82,6 +86,20 @@ export const useMembers = (publicId: string, params: Query = {}, enabled = true)
     enabled,
   });
 
+export const useTeams = (publicId: string, enabled = true) =>
+  useQuery({
+    queryKey: keys.teams(publicId),
+    queryFn: () => api<Page<Team>>(`${base(publicId)}/teams`, { query: { page_size: 100 } }),
+    enabled,
+  });
+
+export const useTeamMembers = (publicId: string, teamId: number) =>
+  useQuery({
+    queryKey: keys.teamMembers(publicId, teamId),
+    queryFn: () =>
+      api<Page<TeamMember>>(`${base(publicId)}/teams/${teamId}/members`, { query: { page_size: 100 } }),
+  });
+
 export const useTaskPage = (publicId: string, params: Query) =>
   useQuery({
     queryKey: keys.tasks(publicId, params),
@@ -90,13 +108,13 @@ export const useTaskPage = (publicId: string, params: Query) =>
     placeholderData: keepPreviousData,
   });
 
-/** One board column: tasks of one status, 50 at a time ("Load more"). */
+/** One board column: tasks of one status, 6 at a time ("Load more"). */
 export const useColumnTasks = (publicId: string, params: Query) =>
   useInfiniteQuery({
     queryKey: keys.tasks(publicId, { ...params, view: "column" }),
     queryFn: ({ pageParam, signal }) =>
       api<Page<TaskSummary>>(`${base(publicId)}/tasks`, {
-        query: { ...params, page: pageParam, page_size: 50 },
+        query: { ...params, page: pageParam, page_size: 6 },
         signal,
       }),
     initialPageParam: 1,
