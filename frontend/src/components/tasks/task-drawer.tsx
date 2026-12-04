@@ -21,9 +21,10 @@ import { applyServerErrors } from "@/lib/forms";
 import { invalidateTaskData, keys, useMembers, useSpaces, useStatuses, useTask } from "@/lib/queries";
 import type { Task } from "@/types/api";
 
+import { TaskComments } from "./task-comments";
 import { TASK_FIELDS, TaskFields, taskSchema, taskToValues, valuesToBody, type TaskValues } from "./task-form";
 
-/** TSK-3 details + TSK-4 edit form, in a drawer on top of the board. */
+/** TSK-3 details + TSK-4 edit form + comments, in a drawer on top of the board. */
 export function TaskDrawer({ number, onClose }: { number: number | null; onClose: () => void }) {
   const { publicId, can } = useProjectContext();
   // Once deleted, stop loading it (otherwise the still-open drawer refetches it and gets a 404).
@@ -124,6 +125,7 @@ function TaskDetails({ task }: { task: Task }) {
           <Skeleton className="h-40" />
         </div>
       )}
+      {can("comments", "view") && <TaskComments number={task.number} />}
     </div>
   );
 }

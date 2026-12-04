@@ -9,6 +9,7 @@ import {
 
 import { api, type Query } from "./api";
 import type {
+  Comment,
   Me,
   Member,
   Page,
@@ -31,6 +32,7 @@ export const keys = {
   tasks: (id: string, params?: Query) =>
     (params ? ["tasks", id, params] : ["tasks", id]) as readonly unknown[],
   task: (id: string, number: number) => ["task", id, number] as const,
+  comments: (id: string, number: number) => ["comments", id, number] as const,
 };
 
 const base = (publicId: string) => `/projects/${publicId}`;
@@ -99,6 +101,19 @@ export const useTask = (publicId: string, number: number | null) =>
     queryKey: keys.task(publicId, number ?? 0),
     queryFn: () => api<Task>(`${base(publicId)}/tasks/${number}`),
     enabled: number !== null,
+  });
+
+export const useComments = (publicId: string, number: number, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: keys.comments(publicId, number),
+    queryFn: ({ pageParam }) =>
+      api<Page<Comment>>(`${base(publicId)}/tasks/${number}/comments`, {
+        query: { page: pageParam, page_size: 50 },
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.pagination.page < last.pagination.total_pages ? last.pagination.page + 1 : undefined,
+    enabled,
   });
 
 /** After any task write: lists, the task itself, and counts on project/statuses/spaces. */

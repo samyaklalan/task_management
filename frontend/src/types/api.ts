@@ -122,3 +122,12 @@ export interface Task extends TaskSummary {
   created_by: Ref;
   comment_count: number;
 }
+
+export interface Comment {
+  id: number;
+  body: string;
+  author: Ref;
+  is_edited: boolean;
+  created_at: string;
+  updated_at: string;
+}
