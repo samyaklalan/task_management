@@ -11,7 +11,7 @@ import {
   setAuthCookies,
   type TokenPair,
 } from "@/lib/server/backend";
-import { refreshOnce, type RefreshResult } from "@/lib/server/refresh";
+import { isLoggedOut, refreshOnce, type RefreshResult } from "@/lib/server/refresh";
 
 /**
  * BFF proxy (docs/api.md 14.1): /api/v1/<path> → FastAPI /api/v1/<path>.
@@ -25,6 +25,8 @@ import { refreshOnce, type RefreshResult } from "@/lib/server/refresh";
  *   cookies cleared). Any other error, such as the backend being down, is passed
  *   on with its request id and the cookies are kept.
  * - Writes (POST, PUT, PATCH, DELETE) must be sent as JSON, otherwise 415 (CSRF guard).
+ * - A session logged out a moment ago stays logged out: a request still carrying its
+ *   cookie, or one that was refreshing during the logout, gets 401 and cleared cookies.
  */
 
 function sessionExpired(): NextResponse {
@@ -65,6 +67,7 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ path: strin
   const jar = await cookies();
   let accessToken = jar.get(ACCESS_COOKIE)?.value;
   const refreshToken = jar.get(REFRESH_COOKIE)?.value;
+  if (refreshToken && isLoggedOut(refreshToken)) return sessionExpired();
 
   // Read the body once: it may be sent twice (before and after a refresh).
   const body = hasBody ? await request.text() : undefined;
@@ -92,6 +95,9 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ path: strin
     newTokens = result.tokens;
     upstream = await send(newTokens.access_token);
   }
+
+  // Logged out while this request was refreshing: don't put the session back.
+  if (newTokens && refreshToken && isLoggedOut(refreshToken)) return sessionExpired();
 
   const response = await relay(upstream);
   if (newTokens) setAuthCookies(response, newTokens);

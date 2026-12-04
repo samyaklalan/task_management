@@ -31,12 +31,40 @@ export class ApiError extends Error {
   }
 }
 
+type QueryValue = string | number | boolean | null | undefined | Array<string | number>;
+export type Query = Record<string, QueryValue>;
+
+export function toSearch(query?: Query): string {
+  if (!query) return "";
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) value.forEach((v) => params.append(key, String(v)));
+    else params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
 interface Options {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
+  query?: Query;
   signal?: AbortSignal;
   /** Base path: "/api/v1" (proxied API) or "/api" (BFF auth routes). */
   base?: string;
+}
+
+const NETWORK_MESSAGE = "Can't reach the server. Check your connection and try again.";
+
+/** fetch() rejects only when there is no response at all (offline, server down, cancelled). */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (init.signal?.aborted) throw error; // cancelled on purpose (e.g. by TanStack Query)
+    throw new ApiError(0, "network_error", NETWORK_MESSAGE, null, null);
+  }
 }
 
 function goToLogin() {
@@ -50,8 +78,8 @@ function goToLogin() {
 }
 
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
-  const { method = "GET", body, signal, base = "/api/v1" } = options;
-  const url = `${base}${path}`;
+  const { method = "GET", body, query, signal, base = "/api/v1" } = options;
+  const url = `${base}${path}${toSearch(query)}`;
   const init: RequestInit = {
     method,
     signal,
@@ -61,12 +89,30 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     credentials: "same-origin",
   };
 
-  let response = await fetch(url, init);
-  if (response.headers.get("x-auth-retry")) response = await fetch(url, init);
+  let response = await send(url, init);
+  if (response.headers.get("x-auth-retry")) response = await send(url, init);
 
   if (response.status === 204) return undefined as T;
   const requestId = response.headers.get("x-request-id");
-  const data = await response.json().catch(() => null);
+
+  // Read the body as text first: the connection can still drop while it arrives.
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiError(0, "network_error", NETWORK_MESSAGE, null, requestId);
+  }
+  let data;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  // A success needs a body we can read; never hand back null in its place.
+  if (response.ok && data === null) {
+    throw new ApiError(response.status, "invalid_response", "The server's answer was incomplete. Please try again.", null, requestId);
+  }
 
   if (!response.ok) {
     const error = data?.error ?? {};
