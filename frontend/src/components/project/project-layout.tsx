@@ -20,7 +20,10 @@ import { ProjectStatusBadge } from "../projects/project-badges";
 
 import { permissionChecker, ProjectProvider } from "./project-context";
 
-const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [{ href: "", label: "Board", feature: "tasks" }];
+const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [
+  { href: "", label: "Board", feature: "tasks" },
+  { href: "/list", label: "List", feature: "tasks" },
+];
 
 export function ProjectLayout({ children }: { children: ReactNode }) {
   const { publicId } = useParams<{ publicId: string }>();
@@ -117,7 +120,9 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
           </FormAlert>
         )}
 
-        <nav aria-label="Project views" className="-mt-1 flex gap-1 overflow-x-auto border-b border-zinc-200">
+        {/* The grey line is an inset shadow, not a border: the tabs' 2px underline sits on it
+            without overflowing, so no scrollbar appears where scrollbars take up space. */}
+        <nav aria-label="Project views" className="-mt-1 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-zinc-200)]">
           {tabs.map((tab) => {
             const href = `${base}${tab.href}`;
             const active = tab.href === "" ? pathname === base : pathname.startsWith(href);
@@ -127,7 +132,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors",
+                  "shrink-0 border-b-2 px-3 py-2.5 text-sm transition-colors",
                   active ? "border-accent font-semibold text-zinc-900" : "border-transparent text-zinc-600 hover:text-zinc-900",
                 )}
               >
