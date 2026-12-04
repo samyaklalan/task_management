@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -19,13 +20,25 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
-/** Only same-site paths are followed after login (no open redirect). */
+/**
+ * Where to go after login: `next` only if it stays on this site (no open redirect).
+ * The browser's own URL parser decides, so tricks like "//evil.com" or "/\evil.com"
+ * (which browsers read as another host) are caught too.
+ */
 function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/projects";
+  if (!next) return "/projects";
+  try {
+    const url = new URL(next, window.location.origin);
+    if (url.origin !== window.location.origin) return "/projects";
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/projects";
+  }
 }
 
 export function LoginForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const params = useSearchParams();
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -38,6 +51,7 @@ export function LoginForm() {
     setFormError(null);
     try {
       await api("/auth/login", { base: "/api", method: "POST", body: values });
+      queryClient.clear();
       router.replace(safeNext(params.get("next")));
       router.refresh();
     } catch (error) {
