@@ -9,17 +9,26 @@ import { cn } from "@/lib/cn";
 import { formatDate, isOverdue } from "@/lib/format";
 import type { TaskSummary } from "@/types/api";
 
+interface TaskCardProps {
+  task: TaskSummary;
+  onOpen: (number: number) => void;
+  dragging?: boolean;
+  overlay?: boolean;
+}
+
 /**
  * One board card (the design's card: key + priority, title, space · due · assignee).
  * Memoized: a column re-render only re-renders cards whose task object changed.
  */
-export const TaskCard = memo(function TaskCard({ task, onOpen }: { task: TaskSummary; onOpen: (number: number) => void }) {
+export const TaskCard = memo(function TaskCard({ task, onOpen, dragging, overlay }: TaskCardProps) {
   const overdue = isOverdue(task.end_date, task.status.category === "done");
   return (
     <article
       className={cn(
         "relative flex flex-col gap-2.5 rounded-[10px] border border-zinc-200 bg-white p-3 shadow-[0_1px_2px_rgba(24,24,27,0.05)] transition-shadow",
         "focus-within:border-accent/60 hover:border-zinc-300 hover:shadow-md",
+        dragging && "opacity-40",
+        overlay && "rotate-[1.5deg] cursor-grabbing shadow-xl ring-1 ring-accent/30",
       )}
     >
       <div className="flex items-center justify-between gap-2">
