@@ -88,3 +88,29 @@ export function refreshOnce(refreshToken: string): Promise<RefreshResult> {
   });
   return entry.result;
 }
+
+/**
+ * The new pair a refresh with this token produced (or is producing right now) on
+ * this server, within the reuse window. Logout uses it to revoke that pair too.
+ */
+export async function rotatedFrom(refreshToken: string): Promise<TokenPair | null> {
+  const entry = recent.get(refreshToken);
+  if (!entry) return null;
+  const result = await entry.result;
+  return result.kind === "ok" ? result.tokens : null;
+}
+
+/** Refresh tokens logged out a moment ago: a request still using one must not revive the session. */
+const loggedOut = new Map<string, number>();
+
+export function markLoggedOut(tokens: string[]): void {
+  const now = Date.now();
+  for (const [token, until] of loggedOut) {
+    if (until <= now) loggedOut.delete(token);
+  }
+  for (const token of tokens) loggedOut.set(token, now + REUSE_WINDOW_MS);
+}
+
+export function isLoggedOut(refreshToken: string): boolean {
+  return (loggedOut.get(refreshToken) ?? 0) > Date.now();
+}
