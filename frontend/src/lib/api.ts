@@ -29,6 +29,12 @@ export class ApiError extends Error {
     }
     return [];
   }
+
+  /** The current version sent with 409 stale_update (details.current). */
+  get current(): unknown {
+    const details = this.details as { current?: unknown } | null;
+    return details?.current;
+  }
 }
 
 type QueryValue = string | number | boolean | null | undefined | Array<string | number>;

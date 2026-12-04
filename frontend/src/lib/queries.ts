@@ -1,9 +1,24 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 import { api, type Query } from "./api";
-import type { Me, Page, Project, ProjectSummary, Status, TaskSummary } from "@/types/api";
+import type {
+  Me,
+  Member,
+  Page,
+  Project,
+  ProjectSummary,
+  Space,
+  Status,
+  Task,
+  TaskSummary,
+} from "@/types/api";
 
 /** Cache keys from docs/api.md 14.2: invalidate exactly the affected ones. */
 export const keys = {
@@ -11,8 +26,11 @@ export const keys = {
   projects: (params?: Query) => ["projects", params ?? {}] as const,
   project: (id: string) => ["project", id] as const,
   statuses: (id: string) => ["statuses", id] as const,
+  spaces: (id: string) => ["spaces", id] as const,
+  members: (id: string, params?: Query) => ["members", id, params ?? {}] as const,
   tasks: (id: string, params?: Query) =>
     (params ? ["tasks", id, params] : ["tasks", id]) as readonly unknown[],
+  task: (id: string, number: number) => ["task", id, number] as const,
 };
 
 const base = (publicId: string) => `/projects/${publicId}`;
@@ -37,6 +55,31 @@ export const useStatuses = (publicId: string) =>
     select: (data) => data.items,
   });
 
+/** All spaces (SPC-1 is paginated; a project has at most 500, five pages of 100). */
+export const useSpaces = (publicId: string) =>
+  useQuery({
+    queryKey: keys.spaces(publicId),
+    queryFn: async () => {
+      const all: Space[] = [];
+      for (let page = 1; ; page += 1) {
+        const data = await api<Page<Space>>(`${base(publicId)}/spaces`, {
+          query: { page, page_size: 100 },
+        });
+        all.push(...data.items);
+        if (page >= data.pagination.total_pages) return all;
+      }
+    },
+  });
+
+export const useMembers = (publicId: string, params: Query = {}, enabled = true) =>
+  useQuery({
+    queryKey: keys.members(publicId, params),
+    queryFn: ({ signal }) =>
+      api<Page<Member>>(`${base(publicId)}/members`, { query: { page_size: 100, ...params }, signal }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
 /** One board column: tasks of one status, 50 at a time ("Load more"). */
 export const useColumnTasks = (publicId: string, params: Query) =>
   useInfiniteQuery({
@@ -50,3 +93,19 @@ export const useColumnTasks = (publicId: string, params: Query) =>
     getNextPageParam: (last) =>
       last.pagination.page < last.pagination.total_pages ? last.pagination.page + 1 : undefined,
   });
+
+export const useTask = (publicId: string, number: number | null) =>
+  useQuery({
+    queryKey: keys.task(publicId, number ?? 0),
+    queryFn: () => api<Task>(`${base(publicId)}/tasks/${number}`),
+    enabled: number !== null,
+  });
+
+/** After any task write: lists, the task itself, and counts on project/statuses/spaces. */
+export function invalidateTaskData(client: QueryClient, publicId: string, number?: number) {
+  client.invalidateQueries({ queryKey: ["tasks", publicId] });
+  client.invalidateQueries({ queryKey: keys.project(publicId) });
+  client.invalidateQueries({ queryKey: keys.statuses(publicId) });
+  client.invalidateQueries({ queryKey: keys.spaces(publicId) });
+  if (number) client.invalidateQueries({ queryKey: keys.task(publicId, number) });
+}
