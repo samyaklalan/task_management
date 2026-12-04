@@ -71,6 +71,20 @@ export interface Member {
   scope: "project" | "organization";
 }
 
+export interface Team {
+  id: number;
+  name: string;
+  description: string | null;
+  member_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamMember {
+  user: Ref;
+  joined_at: string;
+}
+
 export interface Space {
   id: number;
   name: string;
@@ -121,4 +135,13 @@ export interface Task extends TaskSummary {
   description: string | null;
   created_by: Ref;
   comment_count: number;
+}
+
+export interface Comment {
+  id: number;
+  body: string;
+  author: Ref;
+  is_edited: boolean;
+  created_at: string;
+  updated_at: string;
 }

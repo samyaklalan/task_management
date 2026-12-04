@@ -49,8 +49,11 @@ export const Textarea = forwardRef<HTMLTextAreaElement, ComponentProps<"textarea
   );
 });
 
-export const Select = forwardRef<HTMLSelectElement, ComponentProps<"select"> & Invalid>(function Select(
-  { invalid, className, children, ...props },
+export const Select = forwardRef<
+  HTMLSelectElement,
+  ComponentProps<"select"> & Invalid & { controlClassName?: string }
+>(function Select(
+  { invalid, className, controlClassName, children, ...props },
   ref,
 ) {
   // Width/height classes apply to the wrapper so the chevron stays inside the box.
@@ -59,7 +62,10 @@ export const Select = forwardRef<HTMLSelectElement, ComponentProps<"select"> & I
       <select
         ref={ref}
         aria-invalid={invalid || undefined}
-        className={controlClass(invalid, "h-full min-h-8 w-full appearance-none pr-9 pl-3 text-[length:inherit]")}
+        className={controlClass(
+          invalid,
+          cn("h-full min-h-8 w-full appearance-none pr-9 pl-3 text-[length:inherit]", controlClassName),
+        )}
         {...props}
       >
         {children}

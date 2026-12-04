@@ -57,11 +57,20 @@ interface TaskFieldsProps {
   errors: FieldErrors<TaskValues>;
   disabled?: boolean;
   autoFocusTitle?: boolean;
+  showStatus?: boolean;
   /** Keeps the current assignee selectable even if they're not on the first page of members. */
   currentAssignee?: { id: number; name: string } | null;
 }
 
-export function TaskFields({ publicId, register, errors, disabled, autoFocusTitle, currentAssignee }: TaskFieldsProps) {
+export function TaskFields({
+  publicId,
+  register,
+  errors,
+  disabled,
+  autoFocusTitle,
+  showStatus = true,
+  currentAssignee,
+}: TaskFieldsProps) {
   const statuses = useStatuses(publicId);
   const spaces = useSpaces(publicId);
   const members = useMembers(publicId);
@@ -74,15 +83,19 @@ export function TaskFields({ publicId, register, errors, disabled, autoFocusTitl
         <Input autoFocus={autoFocusTitle} placeholder="What needs to be done?" invalid={!!errors.title} {...register("title")} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Status" error={errors.status_id?.message}>
-          <Select invalid={!!errors.status_id} {...register("status_id")}>
-            {statuses.data?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {showStatus ? (
+          <Field label="Status" error={errors.status_id?.message}>
+            <Select invalid={!!errors.status_id} {...register("status_id")}>
+              {statuses.data?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : (
+          <input type="hidden" {...register("status_id")} />
+        )}
         <Field label="Priority" error={errors.priority?.message}>
           <Select invalid={!!errors.priority} {...register("priority")}>
             {PRIORITIES.map((p) => (

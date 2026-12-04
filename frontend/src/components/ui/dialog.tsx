@@ -41,8 +41,13 @@ export function Dialog({ open, onClose, title, description, children, variant = 
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // Only this dialog's own close/cancel: React also hands these events to the
+      // dialogs around a nested one (a confirm inside the task panel), which must stay open.
+      onClose={(event) => {
+        if (event.target === ref.current) onClose();
+      }}
       onCancel={(event) => {
+        if (event.target !== ref.current) return;
         event.preventDefault();
         onClose();
       }}
