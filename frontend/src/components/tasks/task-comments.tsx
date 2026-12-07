@@ -17,6 +17,8 @@ import { timeAgo } from "@/lib/format";
 import { keys, useComments, useMe } from "@/lib/queries";
 import type { Comment } from "@/types/api";
 
+import { useReportUnsaved } from "./unsaved-changes";
+
 const MAX = 10_000;
 
 /** CMT-1 to CMT-4. Authors edit their own comments; comments.delete moderates any (A-6). */
@@ -27,6 +29,7 @@ export function TaskComments({ number }: { number: number }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [body, setBody] = useState("");
+  useReportUnsaved(body.trim() !== "");
   const [deleting, setDeleting] = useState<Comment | null>(null);
   const url = `/projects/${publicId}/tasks/${number}/comments`;
 
@@ -164,6 +167,7 @@ const CommentItem = memo(function CommentItem({
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(comment.body);
   const [error, setError] = useState<string | null>(null);
+  useReportUnsaved(editing && text.trim() !== comment.body.trim());
 
   const save = useMutation({
     mutationFn: () =>
