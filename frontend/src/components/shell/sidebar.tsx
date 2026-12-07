@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderKanban, LogOut, Users } from "lucide-react";
+import { FolderKanban, LogOut, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { memo, useState } from "react";
@@ -106,13 +106,21 @@ export const Sidebar = memo(function Sidebar({ onNavigate }: { onNavigate?: () =
         })}
       </div>
 
-      {can?.users.view && (
+      {can && (can.users.view || can.roles.view) && (
         <div className="flex flex-col gap-0.5">
           <SectionLabel>Organization</SectionLabel>
-          <NavLink href="/settings/users" active={pathname.startsWith("/settings/users")}>
-            <Users className="size-4 text-zinc-500" aria-hidden="true" />
-            Users
-          </NavLink>
+          {can.users.view && (
+            <NavLink href="/settings/users" active={pathname.startsWith("/settings/users")}>
+              <Users className="size-4 text-zinc-500" aria-hidden="true" />
+              Users
+            </NavLink>
+          )}
+          {can.roles.view && (
+            <NavLink href="/settings/roles" active={pathname.startsWith("/settings/roles")}>
+              <ShieldCheck className="size-4 text-zinc-500" aria-hidden="true" />
+              Roles &amp; permissions
+            </NavLink>
+          )}
         </div>
       )}
 
