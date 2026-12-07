@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, UserMinus, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { useProjectContext } from "./project-context";
 
 /** TEAM-1 to TEAM-8. */
 export function TeamsView() {
-  const { publicId, can } = useProjectContext();
+  const { publicId, can, teamCreateRequested, clearTeamCreateRequest } = useProjectContext();
   const teams = useTeams(publicId);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -28,6 +28,13 @@ export function TeamsView() {
   const [deleting, setDeleting] = useState<Team | null>(null);
   const [managing, setManaging] = useState<Team | null>(null);
   const url = `/projects/${publicId}/teams`;
+
+  useEffect(() => {
+    if (teamCreateRequested) {
+      setEditing("new");
+      clearTeamCreateRequest();
+    }
+  }, [teamCreateRequested, clearTeamCreateRequest]);
 
   async function save(values: NameDescription) {
     if (editing === "new") {
@@ -54,11 +61,6 @@ export function TeamsView() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-zinc-600">Group project members into teams. Removing a team doesn&apos;t affect its people or tasks.</p>
-        {can("teams", "create") && (
-          <Button variant="primary" size="lg" icon={<Plus className="size-4" aria-hidden="true" />} onClick={() => setEditing("new")}>
-            New team
-          </Button>
-        )}
       </div>
 
       {teams.isPending ? (

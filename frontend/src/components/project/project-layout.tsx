@@ -34,6 +34,8 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   const searchParams = useSearchParams();
   const project = useProject(publicId);
   const [createDefaults, setCreateDefaults] = useState<{ space_id?: number } | null>(null);
+  const [teamCreateRequested, setTeamCreateRequested] = useState(false);
+  const [spaceCreateRequested, setSpaceCreateRequested] = useState(false);
 
   const taskParam = Number(searchParams.get("task"));
   const openNumber = Number.isInteger(taskParam) && taskParam > 0 ? taskParam : null;
@@ -51,14 +53,42 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
 
   const openTask = useCallback((number: number) => setTaskParam(number), [setTaskParam]);
   const openCreateTask = useCallback((defaults?: { space_id?: number }) => setCreateDefaults(defaults ?? {}), []);
+  const requestCreateTeam = useCallback(() => setTeamCreateRequested(true), []);
+  const clearTeamCreateRequest = useCallback(() => setTeamCreateRequested(false), []);
+  const requestCreateSpace = useCallback(() => setSpaceCreateRequested(true), []);
+  const clearSpaceCreateRequest = useCallback(() => setSpaceCreateRequested(false), []);
 
   const data = project.data;
   const value = useMemo(
     () =>
       data
-        ? { project: data, publicId, archived: data.status === "archived", can: permissionChecker(data), openTask, openCreateTask }
+        ? {
+            project: data,
+            publicId,
+            archived: data.status === "archived",
+            can: permissionChecker(data),
+            openTask,
+            openCreateTask,
+            teamCreateRequested,
+            requestCreateTeam,
+            clearTeamCreateRequest,
+            spaceCreateRequested,
+            requestCreateSpace,
+            clearSpaceCreateRequest,
+          }
         : null,
-    [data, publicId, openTask, openCreateTask],
+    [
+      data,
+      publicId,
+      openTask,
+      openCreateTask,
+      teamCreateRequested,
+      requestCreateTeam,
+      clearTeamCreateRequest,
+      spaceCreateRequested,
+      requestCreateSpace,
+      clearSpaceCreateRequest,
+    ],
   );
 
   if (project.isPending) {
@@ -108,12 +138,23 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
             </span>
           }
           actions={
-            pathname === base &&
-            value.can("tasks", "create") && (
-              <Button variant="primary" size="lg" icon={<Plus className="size-4" strokeWidth={2.4} aria-hidden="true" />} onClick={() => openCreateTask()}>
-                New task
-              </Button>
-            )
+            <>
+              {(pathname === base || pathname === `${base}/list`) && value.can("tasks", "create") && (
+                <Button variant="primary" size="lg" icon={<Plus className="size-4" strokeWidth={2.4} aria-hidden="true" />} onClick={() => openCreateTask()}>
+                  New task
+                </Button>
+              )}
+              {pathname === `${base}/teams` && value.can("teams", "create") && (
+                <Button variant="primary" size="lg" icon={<Plus className="size-4" strokeWidth={2.4} aria-hidden="true" />} onClick={value.requestCreateTeam}>
+                  New team
+                </Button>
+              )}
+              {pathname === `${base}/spaces` && value.can("spaces", "create") && (
+                <Button variant="primary" size="lg" icon={<Plus className="size-4" strokeWidth={2.4} aria-hidden="true" />} onClick={value.requestCreateSpace}>
+                  New space
+                </Button>
+              )}
+            </>
           }
         />
 
