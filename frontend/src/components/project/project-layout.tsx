@@ -25,6 +25,7 @@ const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [
   { href: "/list", label: "List", feature: "tasks" },
   { href: "/spaces", label: "Spaces", feature: "spaces" },
   { href: "/teams", label: "Teams", feature: "teams" },
+  { href: "/members", label: "Members", feature: "members" },
 ];
 
 export function ProjectLayout({ children }: { children: ReactNode }) {

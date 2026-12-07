@@ -145,3 +145,26 @@ export interface Comment {
   created_at: string;
   updated_at: string;
 }
+
+export interface OrgUser {
+  id: number;
+  name: string;
+  email: string;
+  is_active: boolean;
+  org_role: Ref | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RolePermission extends Grants {
+  feature: Feature;
+}
+
+export interface Role {
+  id: number;
+  name: string;
+  assigned_count: number;
+  permissions: RolePermission[];
+  created_at: string;
+  updated_at: string;
+}
