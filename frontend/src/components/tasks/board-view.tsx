@@ -217,7 +217,13 @@ const BoardColumn = memo(function BoardColumn({
         </Button>
       )}
       {canCreate && (
-        <Button variant="dashed" size="md" onClick={onAdd} icon={<Plus className="size-3.5" aria-hidden="true" />}>
+        <Button
+          variant="dashed"
+          size="md"
+          className="w-full border-accent/35 bg-accent-soft/30 font-semibold text-accent hover:border-accent hover:bg-accent-soft hover:text-accent"
+          onClick={onAdd}
+          icon={<Plus className="size-4" strokeWidth={2.25} aria-hidden="true" />}
+        >
           Add task
         </Button>
       )}
