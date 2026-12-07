@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -38,7 +39,7 @@ export function ResetPasswordForm() {
     } catch (error) {
       setFormError(
         error instanceof ApiError && error.code === "invalid_token"
-          ? "This link has expired or was already used. Ask your admin to send you a new one."
+          ? "This link has expired or was already used. Request a new one."
           : errorMessage(error),
       );
     }
@@ -47,9 +48,9 @@ export function ResetPasswordForm() {
   if (!token) {
     return (
       <>
-        <AuthHeading title="This link is incomplete">Open the link from your email again, or ask your admin to send you a new one.</AuthHeading>
-        <ButtonLink href="/login" variant="primary" size="lg" className="w-full">
-          Go to log in
+        <AuthHeading title="This link is incomplete">Open the link from your email again, or request a new one.</AuthHeading>
+        <ButtonLink href="/forgot-password" variant="primary" size="lg" className="w-full">
+          Request a new link
         </ButtonLink>
       </>
     );
@@ -73,7 +74,16 @@ export function ResetPasswordForm() {
     <>
       <AuthHeading title="Set your password">Choose a password with 8 to 128 characters.</AuthHeading>
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        {formError && <FormAlert>{formError}</FormAlert>}
+        {formError && (
+          <FormAlert>
+            {formError}{" "}
+            {formError.includes("expired") && (
+              <Link href="/forgot-password" className="font-semibold underline">
+                Request a new link
+              </Link>
+            )}
+          </FormAlert>
+        )}
         <Field label="New password" error={errors.new_password?.message}>
           <PasswordInput autoComplete="new-password" autoFocus invalid={!!errors.new_password} {...register("new_password")} />
         </Field>
