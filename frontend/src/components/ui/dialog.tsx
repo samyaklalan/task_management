@@ -103,11 +103,13 @@ interface ConfirmProps {
   title: string;
   children: ReactNode;
   confirmLabel: string;
+  /** Text of the button that backs out; "Cancel" by default. */
+  cancelLabel?: string;
   loading?: boolean;
   danger?: boolean;
 }
 
-export function ConfirmDialog({ open, onClose, onConfirm, title, children, confirmLabel, loading, danger = true }: ConfirmProps) {
+export function ConfirmDialog({ open, onClose, onConfirm, title, children, confirmLabel, cancelLabel = "Cancel", loading, danger = true }: ConfirmProps) {
   return (
     <Dialog open={open} onClose={onClose} title={title} size="sm">
       <DialogBody>
@@ -115,7 +117,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, children, confi
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose} disabled={loading}>
-          Cancel
+          {cancelLabel}
         </Button>
         <Button variant={danger ? "danger" : "primary"} size="md" onClick={onConfirm} loading={loading}>
           {confirmLabel}

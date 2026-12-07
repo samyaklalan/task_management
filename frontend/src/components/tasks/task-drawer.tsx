@@ -23,6 +23,7 @@ import type { Task } from "@/types/api";
 
 import { TaskComments } from "./task-comments";
 import { TASK_FIELDS, TaskFields, taskSchema, taskToValues, valuesToBody, type TaskValues } from "./task-form";
+import { UnsavedProvider, useReportUnsaved, useUnsavedTracker } from "./unsaved-changes";
 
 /** TSK-3 details + TSK-4 edit form + comments, in a drawer on top of the board or list. */
 export function TaskDrawer({ number, onClose }: { number: number | null; onClose: () => void }) {
@@ -31,6 +32,8 @@ export function TaskDrawer({ number, onClose }: { number: number | null; onClose
   const [deleted, setDeleted] = useState<number | null>(null);
   const task = useTask(publicId, number === deleted ? null : number);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const unsaved = useUnsavedTracker();
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -47,10 +50,13 @@ export function TaskDrawer({ number, onClose }: { number: number | null; onClose
     onError: (error) => toast.error(errorMessage(error)),
   });
 
+  // Closing (X, Esc, a click outside) asks first when something typed in the panel isn't saved.
+  const requestClose = () => (unsaved.hasUnsaved() ? setConfirmDiscard(true) : onClose());
+
   return (
     <Dialog
       open={number !== null}
-      onClose={onClose}
+      onClose={requestClose}
       variant="drawer"
       title={task.data ? <KeyLabel className="text-sm">{task.data.key}</KeyLabel> : "Task"}
       headerExtra={
@@ -62,24 +68,41 @@ export function TaskDrawer({ number, onClose }: { number: number | null; onClose
         )
       }
     >
-      {task.isPending ? (
-        <div className="flex flex-col gap-4 p-6">
-          <Skeleton className="h-7 w-3/4" />
-          <Skeleton className="h-4 w-1/2" />
-          <div className="grid grid-cols-2 gap-4">
-            {[1, 2, 3, 4, 5, 6].map((n) => (
-              <Skeleton key={n} className="h-10" />
-            ))}
+      <UnsavedProvider value={unsaved.report}>
+        {task.isPending ? (
+          <div className="flex flex-col gap-4 p-6">
+            <Skeleton className="h-7 w-3/4" />
+            <Skeleton className="h-4 w-1/2" />
+            <div className="grid grid-cols-2 gap-4">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <Skeleton key={n} className="h-10" />
+              ))}
+            </div>
+            <Skeleton className="h-32" />
           </div>
-          <Skeleton className="h-32" />
-        </div>
-      ) : task.isError ? (
-        <div className="p-6">
-          <ErrorState error={task.error} onRetry={() => task.refetch()} />
-        </div>
-      ) : (
-        <TaskDetails key={task.data.number} task={task.data} />
-      )}
+        ) : task.isError ? (
+          <div className="p-6">
+            <ErrorState error={task.error} onRetry={() => task.refetch()} />
+          </div>
+        ) : (
+          <TaskDetails key={task.data.number} task={task.data} />
+        )}
+      </UnsavedProvider>
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          unsaved.clear();
+          onClose();
+        }}
+  title="Leave without saving?"
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+      >
+  Your changes to {task.data?.key ?? "this task"} haven&apos;t been saved. If you leave now, they&apos;ll be discarded.
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmDelete}
@@ -145,6 +168,7 @@ function EditTaskForm({ task, readOnly }: { task: Task; readOnly: boolean }) {
     reset,
     formState: { errors, isDirty, dirtyFields },
   } = useForm<TaskValues>({ resolver: zodResolver(taskSchema), defaultValues: taskToValues(task) });
+  useReportUnsaved(isDirty);
 
   // Someone else saved and the form is untouched: show their version.
   useEffect(() => {
