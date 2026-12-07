@@ -86,7 +86,7 @@ function CreateTaskForm({
   const create = useMutation({
     mutationFn: (values: TaskValues) => api<Task>(`/projects/${publicId}/tasks`, { method: "POST", body: valuesToBody(values) }),
     onSuccess: (task) => {
-      invalidateTaskData(queryClient, publicId);
+      invalidateTaskData(queryClient, publicId, { statuses: [task.status.id] });
       toast.success(`${task.key} created`);
       onCreated(task.number);
     },

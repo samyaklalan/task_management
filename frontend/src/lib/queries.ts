@@ -163,10 +163,27 @@ export const useComments = (publicId: string, number: number, enabled: boolean) 
   });
 
 /** After any task write: lists, the task itself, and counts on project/statuses/spaces. */
-export function invalidateTaskData(client: QueryClient, publicId: string, number?: number) {
-  client.invalidateQueries({ queryKey: ["tasks", publicId] });
-  client.invalidateQueries({ queryKey: keys.project(publicId) });
-  client.invalidateQueries({ queryKey: keys.statuses(publicId) });
-  client.invalidateQueries({ queryKey: keys.spaces(publicId) });
+/**
+ * After a task write, refetch only what shows the change right now (docs/api.md 14.2).
+ * - Task lists: the List view, and on the Board only the columns in `statuses` (every column when not given).
+ * - Counts (project, statuses, spaces, the projects list) are marked stale but not refetched now:
+ *   the Board and List don't show them, and they reload when a page that does is opened.
+ */
+export function invalidateTaskData(
+  client: QueryClient,
+  publicId: string,
+  { number, statuses }: { number?: number; statuses?: number[] } = {},
+) {
+  client.invalidateQueries({
+    queryKey: ["tasks", publicId],
+    predicate: (query) => {
+      const params = query.queryKey[2] as Query | undefined;
+      if (!statuses || params?.view !== "column") return true;
+      return statuses.includes(Number(params.status_id));
+    },
+  });
+  for (const queryKey of [keys.project(publicId), keys.statuses(publicId), keys.spaces(publicId), ["projects"]]) {
+    client.invalidateQueries({ queryKey, refetchType: "none" });
+  }
   if (number) client.invalidateQueries({ queryKey: keys.task(publicId, number) });
 }

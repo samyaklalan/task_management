@@ -92,7 +92,8 @@ export function BoardView() {
       }
       toast.error(`Couldn't move the task: ${errorMessage(error)}`);
     },
-    onSettled: (_data, _error, { task }) => invalidateTaskData(queryClient, publicId, task.number),
+    onSettled: (_data, _error, { task, to }) =>
+      invalidateTaskData(queryClient, publicId, { number: task.number, statuses: [task.status.id, to.id] }),
   });
 
   const onDragStart = useCallback((event: DragStartEvent) => {

@@ -44,7 +44,7 @@ export function TaskDrawer({ number, onClose }: { number: number | null; onClose
       setDeleted(number);
       setConfirmDelete(false);
       queryClient.removeQueries({ queryKey: keys.task(publicId, number ?? 0) });
-      invalidateTaskData(queryClient, publicId);
+      invalidateTaskData(queryClient, publicId, { statuses: task.data ? [task.data.status.id] : undefined });
       onClose();
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -97,11 +97,11 @@ export function TaskDrawer({ number, onClose }: { number: number | null; onClose
           unsaved.clear();
           onClose();
         }}
-  title="Leave without saving?"
+        title="Discard unsaved changes?"
         confirmLabel="Discard changes"
         cancelLabel="Keep editing"
       >
-  Your changes to {task.data?.key ?? "this task"} haven&apos;t been saved. If you leave now, they&apos;ll be discarded.
+        You have changes in {task.data?.key ?? "this task"} that haven&apos;t been saved. If you close it now, they&apos;re lost.
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -187,7 +187,8 @@ function EditTaskForm({ task, readOnly }: { task: Task; readOnly: boolean }) {
     onSuccess: (saved) => {
       version.current = saved.updated_at;
       queryClient.setQueryData(keys.task(publicId, saved.number), saved);
-      invalidateTaskData(queryClient, publicId);
+      // The column it was in and the one it's in now (the same one unless the status changed).
+      invalidateTaskData(queryClient, publicId, { statuses: [task.status.id, saved.status.id] });
       reset(taskToValues(saved));
       setStale(false);
       toast.success(`${saved.key} saved`);

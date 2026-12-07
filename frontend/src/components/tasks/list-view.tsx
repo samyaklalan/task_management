@@ -54,7 +54,7 @@ export function ListView() {
         method: "PATCH",
         body: QUICK_BODY[change.field](change.value),
       }),
-    onSuccess: (_data, change) => invalidateTaskData(queryClient, publicId, change.number),
+    onSuccess: (_data, change) => invalidateTaskData(queryClient, publicId, { number: change.number }),
     onError: (error) => toast.error(errorMessage(error)),
   });
   const onQuick = useCallback((change: QuickChange) => quick.mutate(change), [quick]);
