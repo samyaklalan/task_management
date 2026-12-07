@@ -12,9 +12,11 @@ import type {
   Comment,
   Me,
   Member,
+  OrgUser,
   Page,
   Project,
   ProjectSummary,
+  Role,
   Space,
   Status,
   Task,
@@ -26,6 +28,8 @@ import type {
 /** Cache keys from docs/api.md 14.2: invalidate exactly the affected ones. */
 export const keys = {
   me: ["me"] as const,
+  users: (params?: Query) => ["users", params ?? {}] as const,
+  roles: ["roles"] as const,
   projects: (params?: Query) => ["projects", params ?? {}] as const,
   project: (id: string) => ["project", id] as const,
   statuses: (id: string) => ["statuses", id] as const,
@@ -43,6 +47,22 @@ const base = (publicId: string) => `/projects/${publicId}`;
 
 export const useMe = () =>
   useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/users/me"), staleTime: 5 * 60_000 });
+
+export const useUsers = (params: Query, enabled = true) =>
+  useQuery({
+    queryKey: keys.users(params),
+    queryFn: ({ signal }) => api<Page<OrgUser>>("/users", { query: params, signal }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export const useRoles = (enabled = true) =>
+  useQuery({
+    queryKey: keys.roles,
+    queryFn: () => api<{ items: Role[] }>("/roles"),
+    select: (data) => data.items,
+    enabled,
+  });
 
 export const useProjects = (params: Query) =>
   useQuery({
