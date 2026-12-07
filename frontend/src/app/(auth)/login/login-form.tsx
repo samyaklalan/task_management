@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -74,10 +75,21 @@ export function LoginForm() {
         <Field label="Password" error={errors.password?.message}>
           <PasswordInput autoComplete="current-password" invalid={!!errors.password} {...register("password")} />
         </Field>
+        <div className="-mt-1 flex justify-end">
+          <Link href="/forgot-password" prefetch={false} className="text-[13px] font-medium text-accent-text hover:underline">
+            Forgot password?
+          </Link>
+        </div>
         <Button type="submit" variant="primary" size="lg" loading={isSubmitting} className="w-full">
           Log in
         </Button>
       </form>
+      <p className="mt-6 text-center text-[13px] text-zinc-600">
+        New here?{" "}
+        <Link href="/register" prefetch={false} className="font-medium text-accent-text hover:underline">
+          Create an organization
+        </Link>
+      </p>
     </>
   );
 }
