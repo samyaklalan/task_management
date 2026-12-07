@@ -9,7 +9,8 @@ import { NextResponse, type NextRequest } from "next/server";
 const REFRESH_COOKIE = "tm_refresh";
 // Pages for signed-out visitors; a signed-in visitor is sent on to the app.
 const AUTH_PAGES = ["/login"];
-const PUBLIC_PAGES = [...AUTH_PAGES];
+// Open to everyone: invited people set their password here before they can sign in.
+const PUBLIC_PAGES = [...AUTH_PAGES, "/reset-password"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
