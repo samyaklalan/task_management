@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Layers, Pencil, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Layers, Pencil } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,12 +18,19 @@ import { useProjectContext } from "./project-context";
 
 /** SPC-1 to SPC-5. Spaces split a project into work areas; they're never deleted (S-4). */
 export function SpacesView() {
-  const { publicId, can } = useProjectContext();
+  const { publicId, can, spaceCreateRequested, clearSpaceCreateRequest } = useProjectContext();
   const spaces = useSpaces(publicId);
   const queryClient = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState<Space | "new" | null>(null);
   const url = `/projects/${publicId}/spaces`;
+
+  useEffect(() => {
+    if (spaceCreateRequested) {
+      setEditing("new");
+      clearSpaceCreateRequest();
+    }
+  }, [spaceCreateRequested, clearSpaceCreateRequest]);
 
   const reorder = useMutation({
     mutationFn: (ids: number[]) => api(`${url}/order`, { method: "PUT", body: { space_ids: ids } }),
@@ -67,11 +74,6 @@ export function SpacesView() {
         <p className="max-w-xl text-sm text-zinc-600">
           Spaces split the project into work areas, like one per team. New tasks go into the first space unless you pick another.
         </p>
-        {can("spaces", "create") && (
-          <Button variant="primary" size="lg" icon={<Plus className="size-4" aria-hidden="true" />} onClick={() => setEditing("new")}>
-            New space
-          </Button>
-        )}
       </div>
 
       {spaces.isPending ? (

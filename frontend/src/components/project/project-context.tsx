@@ -12,6 +12,12 @@ interface ProjectContextValue {
   can: (feature: ProjectFeature, action: Action) => boolean;
   openTask: (number: number) => void;
   openCreateTask: (defaults?: { space_id?: number }) => void;
+  teamCreateRequested: boolean;
+  requestCreateTeam: () => void;
+  clearTeamCreateRequest: () => void;
+  spaceCreateRequested: boolean;
+  requestCreateSpace: () => void;
+  clearSpaceCreateRequest: () => void;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);

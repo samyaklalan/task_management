@@ -172,7 +172,11 @@ const TaskRow = memo(function TaskRow({
     <tr className="group hover:bg-zinc-50/80">
       <td className="px-3 py-2 font-mono text-xs text-zinc-600">{task.key}</td>
       <td className="max-w-0 px-3 py-2">
-        <button type="button" onClick={() => onOpen(task.number)} className="block w-full truncate text-left font-medium text-zinc-900 hover:text-accent-text hover:underline">
+        <button
+          type="button"
+          onClick={() => onOpen(task.number)}
+          className="block w-full cursor-pointer truncate text-left font-medium text-accent-text underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+        >
           {task.title}
         </button>
       </td>
