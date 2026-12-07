@@ -9,6 +9,7 @@ import { PageContainer, PageHeader } from "@/components/shell/page-header";
 import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
 import { TaskDrawer } from "@/components/tasks/task-drawer";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/states";
@@ -26,6 +27,7 @@ const TABS: { href: string; label: string; feature?: ProjectFeature }[] = [
   { href: "/spaces", label: "Spaces", feature: "spaces" },
   { href: "/teams", label: "Teams", feature: "teams" },
   { href: "/members", label: "Members", feature: "members" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export function ProjectLayout({ children }: { children: ReactNode }) {
@@ -37,6 +39,8 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   const [createDefaults, setCreateDefaults] = useState<{ space_id?: number } | null>(null);
   const [teamCreateRequested, setTeamCreateRequested] = useState(false);
   const [spaceCreateRequested, setSpaceCreateRequested] = useState(false);
+  const [settingsHasUnsavedChanges, setSettingsHasUnsavedChanges] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
 
   const taskParam = Number(searchParams.get("task"));
   const openNumber = Number.isInteger(taskParam) && taskParam > 0 ? taskParam : null;
@@ -58,6 +62,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   const clearTeamCreateRequest = useCallback(() => setTeamCreateRequested(false), []);
   const requestCreateSpace = useCallback(() => setSpaceCreateRequested(true), []);
   const clearSpaceCreateRequest = useCallback(() => setSpaceCreateRequested(false), []);
+  const reportSettingsUnsavedChanges = useCallback((unsaved: boolean) => setSettingsHasUnsavedChanges(unsaved), []);
 
   const data = project.data;
   const value = useMemo(
@@ -76,6 +81,8 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
             spaceCreateRequested,
             requestCreateSpace,
             clearSpaceCreateRequest,
+            settingsHasUnsavedChanges,
+            reportSettingsUnsavedChanges,
           }
         : null,
     [
@@ -89,6 +96,8 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
       spaceCreateRequested,
       requestCreateSpace,
       clearSpaceCreateRequest,
+      settingsHasUnsavedChanges,
+      reportSettingsUnsavedChanges,
     ],
   );
 
@@ -161,7 +170,12 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
 
         {value.archived && (
           <FormAlert tone="warning" title="This project is archived">
-            Everything is read-only.
+            Everything is read-only.{" "}
+            {value.project.my_permissions.projects.delete && (
+              <Link href={`${base}/settings`} className="font-semibold underline">
+                Unarchive it in Settings
+              </Link>
+            )}
           </FormAlert>
         )}
 
@@ -173,6 +187,21 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
               <Link
                 key={tab.label}
                 href={href}
+                onClick={(event) => {
+                  if (
+                    !settingsHasUnsavedChanges ||
+                    href === `${base}/settings` ||
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  setPendingNavigation(href);
+                }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "shrink-0 rounded-lg border px-4 py-3 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
@@ -190,6 +219,23 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
 
         {children}
       </PageContainer>
+
+      <ConfirmDialog
+        open={pendingNavigation !== null}
+        onClose={() => setPendingNavigation(null)}
+        onConfirm={() => {
+          if (!pendingNavigation) return;
+          const destination = pendingNavigation;
+          setPendingNavigation(null);
+          setSettingsHasUnsavedChanges(false);
+          router.push(destination);
+        }}
+        title="Leave project settings?"
+        confirmLabel="Leave without saving"
+        cancelLabel="Keep editing"
+      >
+        Your project changes haven&apos;t been saved. If you leave Settings now, they&apos;ll be discarded.
+      </ConfirmDialog>
 
       <TaskDrawer number={openNumber} onClose={() => setTaskParam(null)} />
       {createDefaults && (

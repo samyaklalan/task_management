@@ -18,6 +18,8 @@ interface ProjectContextValue {
   spaceCreateRequested: boolean;
   requestCreateSpace: () => void;
   clearSpaceCreateRequest: () => void;
+  settingsHasUnsavedChanges: boolean;
+  reportSettingsUnsavedChanges: (unsaved: boolean) => void;
 }
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
