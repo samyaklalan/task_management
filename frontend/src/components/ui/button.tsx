@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { forwardRef, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -68,3 +69,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   );
 });
+
+interface ButtonLinkProps extends ComponentProps<typeof Link> {
+  variant?: Variant;
+  size?: Size;
+  icon?: ReactNode;
+}
+
+/** A link that looks like a button (same variants and sizes). */
+export function ButtonLink({ variant = "secondary", size = "md", icon, className, children, ...props }: ButtonLinkProps) {
+  return (
+    <Link className={buttonClass(variant, size, className)} {...props}>
+      {icon}
+      {children}
+    </Link>
+  );
+}

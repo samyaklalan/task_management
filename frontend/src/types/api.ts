@@ -1,5 +1,8 @@
 /** Types written from docs/api.md (the contract). If the API changes, this changes. */
 
+/** The built-in role created at sign-up; only it can manage roles (A-2). */
+export const ADMIN_ROLE = "Admin";
+
 export type Action = "view" | "create" | "edit" | "delete";
 export type Grants = Record<Action, boolean>;
 
