@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, UserMinus, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -24,17 +24,17 @@ export function TeamsView() {
   const teams = useTeams(publicId);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [editing, setEditing] = useState<Team | "new" | null>(null);
+  const [selected, setSelected] = useState<Team | "new" | null>(null);
+  // The header's "New team" button asks through the project context; no effect needed.
+  const editing = teamCreateRequested ? "new" : selected;
+  const closeDialog = () => {
+    setSelected(null);
+    clearTeamCreateRequest();
+  };
   const [deleting, setDeleting] = useState<Team | null>(null);
   const [managing, setManaging] = useState<Team | null>(null);
   const url = `/projects/${publicId}/teams`;
 
-  useEffect(() => {
-    if (teamCreateRequested) {
-      setEditing("new");
-      clearTeamCreateRequest();
-    }
-  }, [teamCreateRequested, clearTeamCreateRequest]);
 
   async function save(values: NameDescription) {
     if (editing === "new") {
@@ -77,7 +77,7 @@ export function TeamsView() {
           title="No teams yet"
           action={
             can("teams", "create") && (
-              <Button variant="primary" size="lg" icon={<Plus className="size-4" aria-hidden="true" />} onClick={() => setEditing("new")}>
+              <Button variant="primary" size="lg" icon={<Plus className="size-4" aria-hidden="true" />} onClick={() => setSelected("new")}>
                 Create a team
               </Button>
             )
@@ -98,7 +98,7 @@ export function TeamsView() {
                 </div>
                 <div className="flex gap-0.5">
                   {can("teams", "edit") && (
-                    <Button variant="ghost" size="icon-sm" aria-label={`Edit ${team.name}`} onClick={() => setEditing(team)}>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Edit ${team.name}`} onClick={() => setSelected(team)}>
                       <Pencil className="size-3.5" aria-hidden="true" />
                     </Button>
                   )}
@@ -120,7 +120,7 @@ export function TeamsView() {
 
       <NameDescriptionDialog
         open={editing !== null}
-        onClose={() => setEditing(null)}
+        onClose={closeDialog}
         title={editing === "new" ? "New team" : "Edit team"}
         submitLabel={editing === "new" ? "Create team" : "Save team"}
         nameLabel="Team name"

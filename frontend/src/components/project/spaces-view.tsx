@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Layers, Pencil } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,15 +22,15 @@ export function SpacesView() {
   const spaces = useSpaces(publicId);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [editing, setEditing] = useState<Space | "new" | null>(null);
+  const [selected, setSelected] = useState<Space | "new" | null>(null);
+  // The header's "New space" button asks through the project context; no effect needed.
+  const editing = spaceCreateRequested ? "new" : selected;
+  const closeDialog = () => {
+    setSelected(null);
+    clearSpaceCreateRequest();
+  };
   const url = `/projects/${publicId}/spaces`;
 
-  useEffect(() => {
-    if (spaceCreateRequested) {
-      setEditing("new");
-      clearSpaceCreateRequest();
-    }
-  }, [spaceCreateRequested, clearSpaceCreateRequest]);
 
   const reorder = useMutation({
     mutationFn: (ids: number[]) => api(`${url}/order`, { method: "PUT", body: { space_ids: ids } }),
@@ -117,7 +117,7 @@ export function SpacesView() {
                   >
                     <ArrowDown className="size-4" aria-hidden="true" />
                   </Button>
-                  <Button size="sm" icon={<Pencil className="size-3.5" aria-hidden="true" />} onClick={() => setEditing(space)}>
+                  <Button size="sm" icon={<Pencil className="size-3.5" aria-hidden="true" />} onClick={() => setSelected(space)}>
                     Edit
                   </Button>
                 </div>
@@ -129,7 +129,7 @@ export function SpacesView() {
 
       <NameDescriptionDialog
         open={editing !== null}
-        onClose={() => setEditing(null)}
+        onClose={closeDialog}
         title={editing === "new" ? "New space" : "Edit space"}
         submitLabel={editing === "new" ? "Create space" : "Save space"}
         nameLabel="Space name"
