@@ -152,7 +152,7 @@ export function MembersView() {
             </table>
           </div>
           <Pagination data={members.data.pagination} onPage={setPage} noun="members" query={q} />
-          <p className="text-xs text-zinc-500">People with an organization role can open every project, so they aren&apos;t added or removed here.</p>
+          <p className="text-xs text-zinc-500">People with an organization role can open every project; change their role under Organization › Users.</p>
         </>
       )}
 

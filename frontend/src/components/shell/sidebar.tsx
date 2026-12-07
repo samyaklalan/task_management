@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderKanban, LogOut } from "lucide-react";
+import { FolderKanban, LogOut, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { memo, useState } from "react";
@@ -35,6 +35,7 @@ const RECENT_PROJECTS = { sort: "updated_at", order: "desc", page_size: 8 } as c
 export const Sidebar = memo(function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const me = useMe();
+  const can = me.data?.org_permissions;
   const projects = useProjects(RECENT_PROJECTS);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
@@ -104,6 +105,16 @@ export const Sidebar = memo(function Sidebar({ onNavigate }: { onNavigate?: () =
           );
         })}
       </div>
+
+      {can?.users.view && (
+        <div className="flex flex-col gap-0.5">
+          <SectionLabel>Organization</SectionLabel>
+          <NavLink href="/settings/users" active={pathname.startsWith("/settings/users")}>
+            <Users className="size-4 text-zinc-500" aria-hidden="true" />
+            Users
+          </NavLink>
+        </div>
+      )}
 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-zinc-200 pt-4">
         <button
